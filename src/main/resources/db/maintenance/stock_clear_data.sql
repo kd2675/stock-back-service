@@ -34,7 +34,6 @@ TRUNCATE TABLE stock_auto_participant_share_return;
 TRUNCATE TABLE stock_auto_participant_withdrawal;
 TRUNCATE TABLE stock_auto_participant_order_budget;
 TRUNCATE TABLE stock_auto_participant_funding_budget;
-TRUNCATE TABLE stock_auto_participant_liquidation_plan;
 TRUNCATE TABLE stock_auto_participant_daily_behavior_state;
 TRUNCATE TABLE stock_liquidity_daily_state;
 TRUNCATE TABLE stock_liquidity_transition;
@@ -57,6 +56,7 @@ TRUNCATE TABLE stock_order_strategy_origin;
 TRUNCATE TABLE stock_order;
 TRUNCATE TABLE stock_order_book_regime_modifier;
 TRUNCATE TABLE stock_order_book_daily_regime;
+TRUNCATE TABLE stock_auto_participant_execution_retry;
 TRUNCATE TABLE stock_auto_participant_order_schedule;
 
 TRUNCATE TABLE stock_instrument_report_event;

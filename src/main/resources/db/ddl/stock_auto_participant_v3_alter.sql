@@ -471,8 +471,7 @@ CREATE TABLE stock_auto_participant_order_schedule (
   behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V3',
   simulation_trade_date DATE NOT NULL,
   next_attention_at DATETIME NULL,
-  next_guard_at DATETIME NOT NULL,
-  next_run_at DATETIME NOT NULL,
+  next_run_at DATETIME NULL,
   last_run_at DATETIME NULL,
   lease_until DATETIME NULL,
   lease_owner VARCHAR(80) NULL,
@@ -494,43 +493,10 @@ CREATE TABLE stock_auto_participant_order_schedule (
     behavior_model_version = 'V3'
   ),
   CONSTRAINT chk_stock_auto_order_schedule_next_run CHECK (
-    next_run_at = LEAST(COALESCE(next_attention_at, next_guard_at), next_guard_at)
+    next_run_at <=> next_attention_at
   ),
   CONSTRAINT chk_stock_auto_order_schedule_priority CHECK (
     priority BETWEEN 1 AND 100
-  )
-);
-
-CREATE TABLE IF NOT EXISTS stock_auto_participant_liquidation_plan (
-  simulation_trade_date DATE NOT NULL,
-  account_id BIGINT NOT NULL,
-  symbol VARCHAR(20) NOT NULL,
-  urgency VARCHAR(30) NOT NULL,
-  trigger_reason VARCHAR(50) NOT NULL,
-  status VARCHAR(20) NOT NULL,
-  target_quantity BIGINT NOT NULL,
-  submitted_quantity BIGINT NOT NULL DEFAULT 0,
-  remaining_quantity BIGINT NOT NULL,
-  attempt_count INT NOT NULL DEFAULT 0,
-  next_retry_at DATETIME NULL,
-  last_error VARCHAR(120) NULL,
-  created_at DATETIME NOT NULL,
-  updated_at DATETIME NOT NULL,
-  PRIMARY KEY (simulation_trade_date, account_id, symbol, urgency),
-  KEY idx_stock_auto_liquidation_retry (
-    status, next_retry_at, account_id, symbol
-  ),
-  CONSTRAINT chk_stock_auto_liquidation_urgency CHECK (
-    urgency IN ('RISK_REDUCTION', 'MANDATORY_CLOSE')
-  ),
-  CONSTRAINT chk_stock_auto_liquidation_status CHECK (
-    status IN ('PENDING', 'SUBMITTED', 'COMPLETED', 'INCOMPLETE')
-  ),
-  CONSTRAINT chk_stock_auto_liquidation_quantity CHECK (
-    target_quantity > 0
-    AND submitted_quantity >= 0
-    AND remaining_quantity >= 0
-    AND attempt_count >= 0
   )
 );
 

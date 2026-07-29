@@ -692,6 +692,8 @@ CREATE TABLE IF NOT EXISTS stock_order (
       WHEN 'RISK_REDUCTION' THEN 1
       WHEN 'MANDATORY_CLOSE' THEN 1
       WHEN 'OPERATIONAL_QUOTE' THEN 1
+      WHEN 'POSITION_TARGET' THEN 1
+      WHEN 'POSITION_EXIT' THEN 1
       ELSE 0
     END = 1
   ),
@@ -1641,7 +1643,9 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_profile_config (
   CONSTRAINT chk_stock_auto_profile_holding_patience CHECK (holding_patience_weight >= 0 AND holding_patience_weight <= 1),
   CONSTRAINT chk_stock_auto_profile_deep_loss_hold CHECK (deep_loss_hold_weight >= 0 AND deep_loss_hold_weight <= 1),
   CONSTRAINT chk_stock_auto_profile_profit_taking CHECK (profit_taking_weight >= 0 AND profit_taking_weight <= 1),
-  CONSTRAINT chk_stock_auto_profile_pricing_mode CHECK (pricing_mode IS NULL OR pricing_mode = 'DIRECTIONAL'),
+  CONSTRAINT chk_stock_auto_profile_pricing_mode CHECK (
+    pricing_mode IS NULL OR pricing_mode IN ('DIRECTIONAL', 'PASSIVE_POST_ONLY')
+  ),
   CONSTRAINT chk_stock_auto_profile_exit_mode CHECK (
     exit_mode IS NULL OR CASE `exit_mode` WHEN 'SIGNAL_DRIVEN' THEN 1 WHEN 'TAKE_PROFIT_FIRST' THEN 1 WHEN 'HOLD_LOSSES' THEN 1 ELSE 0 END = 1
   ),
@@ -2593,7 +2597,6 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
   last_order_at DATETIME NULL,
   last_result_reason VARCHAR(50) NULL,
   last_hold_reason VARCHAR(50) NULL,
-  recovery_factor DECIMAL(12,8) NOT NULL DEFAULT 0.00000000,
   optimistic_version BIGINT NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL,
   updated_at DATETIME NOT NULL,
@@ -2631,9 +2634,6 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
     AND observed_execution_notional >= 0
     AND observed_cancel_count >= 0
   ),
-  CONSTRAINT chk_stock_auto_behavior_recovery CHECK (
-    recovery_factor >= 0 AND recovery_factor <= 1
-  ),
   CONSTRAINT chk_stock_auto_behavior_optimistic_version CHECK (optimistic_version >= 0)
 );
 
@@ -2644,8 +2644,9 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_order_schedule (
   behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V3',
   simulation_trade_date DATE NOT NULL,
   next_attention_at DATETIME NULL,
-  next_guard_at DATETIME NOT NULL,
-  next_run_at DATETIME NOT NULL,
+  next_profile_evaluation_at DATETIME NULL,
+  next_execution_retry_at DATETIME NULL,
+  next_run_at DATETIME NULL,
   last_run_at DATETIME NULL,
   lease_until DATETIME NULL,
   lease_owner VARCHAR(80) NULL,
@@ -2659,40 +2660,44 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_order_schedule (
   KEY idx_stock_auto_order_schedule_trade_date (simulation_trade_date, next_run_at, account_id),
   CONSTRAINT chk_stock_auto_order_schedule_model CHECK (behavior_model_version = 'V3'),
   CONSTRAINT chk_stock_auto_order_schedule_next_run CHECK (
-    next_run_at = LEAST(COALESCE(next_attention_at, next_guard_at), next_guard_at)
+    (
+      next_run_at IS NULL
+      AND next_attention_at IS NULL
+      AND next_profile_evaluation_at IS NULL
+      AND next_execution_retry_at IS NULL
+    )
+    OR (
+      next_run_at IS NOT NULL
+      AND (
+        next_run_at <=> next_attention_at
+        OR next_run_at <=> next_profile_evaluation_at
+        OR next_run_at <=> next_execution_retry_at
+      )
+      AND (next_attention_at IS NULL OR next_run_at <= next_attention_at)
+      AND (next_profile_evaluation_at IS NULL OR next_run_at <= next_profile_evaluation_at)
+      AND (next_execution_retry_at IS NULL OR next_run_at <= next_execution_retry_at)
+    )
   ),
   CONSTRAINT chk_stock_auto_order_schedule_priority CHECK (priority between 1 and 100)
 );
 
-CREATE TABLE IF NOT EXISTS stock_auto_participant_liquidation_plan (
-  simulation_trade_date DATE NOT NULL,
+CREATE TABLE IF NOT EXISTS stock_auto_participant_execution_retry (
+  source_order_id BIGINT NOT NULL,
   account_id BIGINT NOT NULL,
   symbol VARCHAR(20) NOT NULL,
-  urgency VARCHAR(30) NOT NULL,
-  trigger_reason VARCHAR(50) NOT NULL,
-  status VARCHAR(20) NOT NULL,
-  target_quantity BIGINT NOT NULL,
-  submitted_quantity BIGINT NOT NULL DEFAULT 0,
-  remaining_quantity BIGINT NOT NULL,
-  attempt_count INT NOT NULL DEFAULT 0,
-  next_retry_at DATETIME NULL,
-  last_error VARCHAR(120) NULL,
+  execution_objective VARCHAR(30) NOT NULL,
+  side VARCHAR(10) NOT NULL,
+  retry_at DATETIME NOT NULL,
   created_at DATETIME NOT NULL,
   updated_at DATETIME NOT NULL,
-  PRIMARY KEY (simulation_trade_date, account_id, symbol, urgency),
-  KEY idx_stock_auto_liquidation_retry (status, next_retry_at, account_id, symbol),
-  CONSTRAINT chk_stock_auto_liquidation_urgency CHECK (
-    urgency IN ('RISK_REDUCTION', 'MANDATORY_CLOSE')
+  PRIMARY KEY (source_order_id),
+  KEY idx_stock_auto_execution_retry_due (account_id, retry_at, source_order_id),
+  CONSTRAINT chk_stock_auto_execution_retry_objective CHECK (
+    execution_objective IN ('POSITION_TARGET', 'POSITION_EXIT')
   ),
-  CONSTRAINT chk_stock_auto_liquidation_status CHECK (
-    status IN ('PENDING', 'SUBMITTED', 'COMPLETED', 'INCOMPLETE')
-  ),
-  CONSTRAINT chk_stock_auto_liquidation_quantity CHECK (
-    target_quantity > 0
-    AND submitted_quantity >= 0
-    AND remaining_quantity >= 0
-  ),
-  CONSTRAINT chk_stock_auto_liquidation_attempt CHECK (attempt_count >= 0)
+  CONSTRAINT chk_stock_auto_execution_retry_side CHECK (
+    side IN ('BUY', 'SELL')
+  )
 );
 
 CREATE TABLE IF NOT EXISTS stock_instrument_report_event (

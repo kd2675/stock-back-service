@@ -252,7 +252,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_auto_profile_config_type", AUTO_PARTICIPANT_PROFILE_CHECK_TOKENS),
             Map.entry("chk_stock_auto_profile_decision_frequency", Set.of("decision_frequency_multiplier")),
             Map.entry("chk_stock_auto_profile_orders_per_decision", Set.of("orders_per_decision_multiplier")),
-            Map.entry("chk_stock_auto_profile_pricing_mode", Set.of("directional")),
+            Map.entry("chk_stock_auto_profile_pricing_mode", Set.of("directional", "passive_post_only")),
             Map.entry("chk_stock_auto_profile_exit_mode", Set.of("signal_driven", "take_profit_first", "hold_losses")),
             Map.entry("chk_stock_auto_profile_inventory_mode", Set.of("signal_driven")),
             Map.entry("chk_stock_order_funding_budget_type", Set.of("payday", "dividend")),
@@ -447,7 +447,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "issue_underwriter_return", "auto_participant_withdrawal_custody"
             )),
             Map.entry("chk_stock_auto_profile_behavior_model", Set.of("v3")),
-            Map.entry("chk_stock_auto_profile_pricing_mode", Set.of("directional")),
+            Map.entry("chk_stock_auto_profile_pricing_mode", Set.of("directional", "passive_post_only")),
             Map.entry("chk_stock_auto_profile_inventory_mode", Set.of("signal_driven"))
     );
     private static final Map<String, Set<String>> REQUIRED_INDEXES = Map.ofEntries(
@@ -886,17 +886,17 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "submitted_order_count", "submitted_notional", "observed_execution_count",
                 "observed_execution_notional", "observed_cancel_count", "last_attention_at",
                 "last_decision_at", "last_order_at", "last_result_reason", "last_hold_reason",
-                "recovery_factor", "optimistic_version", "created_at", "updated_at"
+                "optimistic_version", "created_at", "updated_at"
         ));
         requirements.put("stock_auto_participant_order_schedule", Set.of(
                 "account_id", "user_key", "profile_type", "behavior_model_version",
-                "simulation_trade_date", "next_attention_at", "next_guard_at", "next_run_at",
+                "simulation_trade_date", "next_attention_at", "next_profile_evaluation_at",
+                "next_execution_retry_at", "next_run_at",
                 "last_run_at", "lease_until", "lease_owner", "priority", "created_at", "updated_at"
         ));
-        requirements.put("stock_auto_participant_liquidation_plan", Set.of(
-                "simulation_trade_date", "account_id", "symbol", "urgency", "trigger_reason",
-                "status", "target_quantity", "submitted_quantity", "remaining_quantity",
-                "attempt_count", "next_retry_at", "last_error", "created_at", "updated_at"
+        requirements.put("stock_auto_participant_execution_retry", Set.of(
+                "source_order_id", "account_id", "symbol", "execution_objective", "side",
+                "retry_at", "created_at", "updated_at"
         ));
         requirements.put("stock_institution_portfolio", Set.of(
                 "id", "participant_id", "account_id", "portfolio_code", "display_name",

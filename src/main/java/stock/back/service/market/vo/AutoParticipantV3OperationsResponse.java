@@ -10,7 +10,7 @@ public record AutoParticipantV3OperationsResponse(
         List<PolicyRevision> policies,
         DailySummary dailySummary,
         List<DailyAccountState> accountStates,
-        long incompleteLiquidationPlanCount
+        long profileOrderContractViolationCount
 ) {
 
     public record PolicyRevision(
@@ -58,7 +58,8 @@ public record AutoParticipantV3OperationsResponse(
             String lastResultReason,
             String lastHoldReason,
             LocalDateTime nextAttentionAt,
-            LocalDateTime nextGuardAt,
+            LocalDateTime nextProfileEvaluationAt,
+            LocalDateTime nextExecutionRetryAt,
             LocalDateTime nextRunAt,
             LocalDateTime updatedAt
     ) {

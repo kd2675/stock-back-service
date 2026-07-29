@@ -73,15 +73,32 @@ public class AutoParticipantV3OperationsService {
         List<AutoParticipantV3OperationsResponse.DailyAccountState> states =
                 findDailyStates(tradeDate);
         AutoParticipantV3OperationsResponse.DailySummary summary = summarize(states);
-        long incompleteLiquidationPlanCount = jdbcClient.sql(
+        long profileOrderContractViolationCount = jdbcClient.sql(
                         """
                         select count(*)
-                          from stock_auto_participant_liquidation_plan
-                         where simulation_trade_date = :tradeDate
-                           and status in ('PENDING', 'SUBMITTED', 'INCOMPLETE')
+                          from stock_order stock_order
+                          join stock_account account
+                            on account.id = stock_order.account_id
+                          join stock_auto_participant participant
+                            on participant.user_key = account.user_key
+                         where stock_order.market_type = 'ORDER_BOOK'
+                           and stock_order.created_at >= :fromDateTime
+                           and stock_order.created_at < :toDateTime
+                           and (
+                               stock_order.origin_type is null
+                               or stock_order.origin_type <> 'AUTO_PARTICIPANT'
+                               or stock_order.auto_profile_type is null
+                               or stock_order.auto_profile_type <> participant.profile_type
+                               or stock_order.auto_behavior_model_version is null
+                               or stock_order.auto_behavior_model_version <> 'V3'
+                               or stock_order.auto_policy_version is null
+                               or stock_order.auto_behavior_event_sequence is null
+                               or stock_order.decision_urgency is null
+                           )
                         """
                 )
-                .param("tradeDate", tradeDate)
+                .param("fromDateTime", tradeDate.atStartOfDay())
+                .param("toDateTime", tradeDate.plusDays(1).atStartOfDay())
                 .query(Long.class)
                 .single();
         return new AutoParticipantV3OperationsResponse(
@@ -89,7 +106,7 @@ public class AutoParticipantV3OperationsService {
                 policies,
                 summary,
                 states,
-                incompleteLiquidationPlanCount
+                profileOrderContractViolationCount
         );
     }
 
@@ -153,8 +170,11 @@ public class AutoParticipantV3OperationsService {
                                state.observed_execution_notional,
                                state.observed_cancel_count,
                                state.last_result_reason, state.last_hold_reason,
-                               schedule.next_attention_at, schedule.next_guard_at,
-                               schedule.next_run_at, state.updated_at
+                               schedule.next_attention_at,
+                               schedule.next_profile_evaluation_at,
+                               schedule.next_execution_retry_at,
+                               schedule.next_run_at,
+                               state.updated_at
                           from stock_auto_participant_daily_behavior_state state
                           left join stock_auto_participant_order_schedule schedule
                             on schedule.account_id = state.account_id
@@ -185,7 +205,8 @@ public class AutoParticipantV3OperationsService {
                                 rs.getString("last_result_reason"),
                                 rs.getString("last_hold_reason"),
                                 rs.getObject("next_attention_at", LocalDateTime.class),
-                                rs.getObject("next_guard_at", LocalDateTime.class),
+                                rs.getObject("next_profile_evaluation_at", LocalDateTime.class),
+                                rs.getObject("next_execution_retry_at", LocalDateTime.class),
                                 rs.getObject("next_run_at", LocalDateTime.class),
                                 rs.getObject("updated_at", LocalDateTime.class)
                         ))

@@ -216,6 +216,7 @@ class StockMysqlDdlContractTest {
             "TRUNCATE TABLE stock_auto_participant_performance_state;",
             "TRUNCATE TABLE stock_price_tick;",
             "TRUNCATE TABLE stock_order;",
+            "TRUNCATE TABLE stock_auto_participant_execution_retry;",
             "TRUNCATE TABLE stock_auto_participant_order_schedule;",
             "TRUNCATE TABLE portfolio_snapshot;",
             "TRUNCATE TABLE stock_close_open_order_snapshot;",
@@ -270,6 +271,7 @@ class StockMysqlDdlContractTest {
             "TRUNCATE TABLE stock_holding;",
             "TRUNCATE TABLE portfolio_snapshot;",
             "TRUNCATE TABLE stock_order;",
+            "TRUNCATE TABLE stock_auto_participant_execution_retry;",
             "TRUNCATE TABLE stock_auto_participant_order_schedule;",
             "TRUNCATE TABLE stock_price_tick;",
             "DELETE FROM stock_corporate_action",
@@ -1929,10 +1931,13 @@ class StockMysqlDdlContractTest {
                 "PARTICIPANT_MODEL_EXPORT",
                 "V3_POLICY_REVISION",
                 "V3_DAILY_BEHAVIOR",
-                "V3_LIQUIDATION_INCOMPLETE",
+                "PROFILE_ORDER_CONTRACT",
+                "ROLE_METADATA_VIOLATION",
                 "ORDER_CANARY",
                 "FUNDING_RECONCILIATION",
-                "behavior_model_version"
+                "behavior_model_version",
+                "account.participant_category = 'AUTO_PARTICIPANT'",
+                "account.participant_category <> 'AUTO_PARTICIPANT'"
         );
         assertThat(reportSql).doesNotContain(
                 "behavior_evaluation_mode",

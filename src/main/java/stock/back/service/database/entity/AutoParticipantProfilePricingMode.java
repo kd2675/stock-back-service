@@ -1,5 +1,6 @@
 package stock.back.service.database.entity;
 
 public enum AutoParticipantProfilePricingMode {
-    DIRECTIONAL
+    DIRECTIONAL,
+    PASSIVE_POST_ONLY
 }

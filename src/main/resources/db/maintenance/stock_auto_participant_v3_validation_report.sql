@@ -131,20 +131,49 @@ SELECT 'V3_DAILY_BEHAVIOR' AS section,
  GROUP BY simulation_trade_date, policy_version, activity_state, activity_session
  ORDER BY simulation_trade_date, policy_version, activity_state, activity_session;
 
-SELECT 'V3_LIQUIDATION_INCOMPLETE' AS section,
-       simulation_trade_date,
-       urgency,
-       status,
-       COUNT(*) AS plan_count,
-       SUM(target_quantity) AS target_quantity,
-       SUM(submitted_quantity) AS submitted_quantity,
-       SUM(filled_quantity) AS filled_quantity
-  FROM stock_auto_participant_liquidation_plan
- WHERE simulation_trade_date >= @profile_v3_report_start_date
-   AND simulation_trade_date <= @profile_v3_report_end_date
-   AND status <> 'COMPLETED'
- GROUP BY simulation_trade_date, urgency, status
- ORDER BY simulation_trade_date, urgency, status;
+SELECT 'PROFILE_ORDER_CONTRACT' AS section,
+       DATE(stock_order.created_at) AS business_date,
+       COUNT(*) AS auto_participant_order_count,
+       SUM(
+           stock_order.origin_type IS NULL
+           OR stock_order.origin_type <> 'AUTO_PARTICIPANT'
+           OR stock_order.auto_profile_type IS NULL
+           OR stock_order.auto_profile_type <> participant.profile_type
+           OR stock_order.auto_behavior_model_version <> 'V3'
+           OR stock_order.auto_policy_version IS NULL
+           OR stock_order.auto_behavior_event_sequence IS NULL
+           OR stock_order.decision_urgency IS NULL
+       ) AS profile_contract_violation_count
+  FROM stock_order
+  JOIN stock_account account ON account.id = stock_order.account_id
+  JOIN stock_auto_participant participant ON participant.user_key = account.user_key
+ WHERE stock_order.market_type = 'ORDER_BOOK'
+   AND account.participant_category = 'AUTO_PARTICIPANT'
+   AND stock_order.created_at >= TIMESTAMP(@profile_v3_report_start_date, '00:00:00')
+   AND stock_order.created_at < TIMESTAMP(DATE_ADD(@profile_v3_report_end_date, INTERVAL 1 DAY), '00:00:00')
+ GROUP BY DATE(stock_order.created_at)
+ ORDER BY business_date;
+
+SELECT 'ROLE_METADATA_VIOLATION' AS section,
+       DATE(stock_order.created_at) AS business_date,
+       account.participant_category,
+       COUNT(*) AS contaminated_order_count
+  FROM stock_order
+  JOIN stock_account account ON account.id = stock_order.account_id
+ WHERE stock_order.market_type = 'ORDER_BOOK'
+   AND account.participant_category <> 'AUTO_PARTICIPANT'
+   AND (
+       stock_order.origin_type = 'AUTO_PARTICIPANT'
+       OR stock_order.auto_profile_type IS NOT NULL
+       OR stock_order.auto_behavior_model_version IS NOT NULL
+       OR stock_order.auto_policy_version IS NOT NULL
+       OR stock_order.auto_behavior_event_sequence IS NOT NULL
+       OR stock_order.decision_urgency IN ('VOLUNTARY', 'POSITION_TARGET', 'POSITION_EXIT')
+   )
+   AND stock_order.created_at >= TIMESTAMP(@profile_v3_report_start_date, '00:00:00')
+   AND stock_order.created_at < TIMESTAMP(DATE_ADD(@profile_v3_report_end_date, INTERVAL 1 DAY), '00:00:00')
+ GROUP BY DATE(stock_order.created_at), account.participant_category
+ ORDER BY business_date, account.participant_category;
 
 WITH order_base AS (
     SELECT COALESCE(stock_order.auto_profile_type, participant.profile_type, 'UNCLASSIFIED') AS profile_type,
@@ -156,7 +185,9 @@ WITH order_base AS (
            stock_order.filled_quantity
       FROM stock_order
       LEFT JOIN stock_account account ON account.id = stock_order.account_id
-      LEFT JOIN stock_auto_participant participant ON participant.user_key = account.user_key
+      LEFT JOIN stock_auto_participant participant
+        ON participant.user_key = account.user_key
+       AND account.participant_category = 'AUTO_PARTICIPANT'
      WHERE stock_order.market_type = 'ORDER_BOOK'
        AND stock_order.created_at >= TIMESTAMP(@profile_v3_report_start_date, '00:00:00')
        AND stock_order.created_at < TIMESTAMP(DATE_ADD(@profile_v3_report_end_date, INTERVAL 1 DAY), '00:00:00')

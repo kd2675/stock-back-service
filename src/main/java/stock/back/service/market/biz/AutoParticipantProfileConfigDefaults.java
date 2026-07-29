@@ -25,7 +25,9 @@ final class AutoParticipantProfileConfigDefaults {
     }
 
     static AutoParticipantProfilePricingMode pricingModeFor(AutoParticipantProfileType profileType) {
-        return AutoParticipantProfilePricingMode.DIRECTIONAL;
+        return profileType == AutoParticipantProfileType.PASSIVE_LIMIT_TRADER
+                ? AutoParticipantProfilePricingMode.PASSIVE_POST_ONLY
+                : AutoParticipantProfilePricingMode.DIRECTIONAL;
     }
 
     static AutoParticipantProfileExitMode exitModeFor(AutoParticipantProfileType profileType) {

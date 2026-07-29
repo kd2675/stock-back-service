@@ -75,7 +75,7 @@ class AutoParticipantV3OperationsServiceTest {
         assertThat(operations.policies().getFirst().status()).isEqualTo("ACTIVE");
         assertThat(operations.policies().getFirst().policyJson()).contains("\"model\":\"V3\"");
         assertThat(operations.dailySummary().accountCount()).isZero();
-        assertThat(operations.incompleteLiquidationPlanCount()).isZero();
+        assertThat(operations.profileOrderContractViolationCount()).isZero();
     }
 
     @Test
