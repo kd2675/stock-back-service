@@ -882,7 +882,7 @@ class StockMysqlDdlContractTest {
     }
 
     @Test
-    void liquidityProviderEngineAlter_matchesCanonicalAndBatchCopies() throws IOException {
+    void liquidityProviderEngineAlter_matchesStableCanonicalTablesAndBatchCopies() throws IOException {
         String backDdl = Files.readString(
                 Path.of("src/main/resources/db/ddl/stock_liquidity_provider_engine_alter.sql"),
                 StandardCharsets.UTF_8
@@ -898,14 +898,11 @@ class StockMysqlDdlContractTest {
 
         assertThat(firstExecutableSqlLine(backDdl)).isEqualTo("USE STOCK_SERVICE;");
         assertThat(normalizeSqlBlock(backDdl)).isEqualTo(normalizeSqlBlock(batchDdl));
-        for (String tableName : List.of(
-                "stock_liquidity_mandate",
-                "stock_liquidity_daily_state"
-        )) {
-            assertThat(normalizeSqlBlock(extractCreateTableBlock(backDdl, tableName)))
-                    .as(tableName)
-                    .isEqualTo(normalizeSqlBlock(extractCreateTableBlock(canonicalDdl, tableName)));
-        }
+        assertThat(normalizeSqlBlock(extractCreateTableBlock(backDdl, "stock_liquidity_mandate")))
+                .isEqualTo(normalizeSqlBlock(extractCreateTableBlock(
+                        canonicalDdl,
+                        "stock_liquidity_mandate"
+                )));
         assertThat(backDdl).contains(
                 "execution_mode VARCHAR(20) NOT NULL DEFAULT 'LIVE'",
                 "passive_only BOOLEAN NOT NULL DEFAULT TRUE",
@@ -920,6 +917,115 @@ class StockMysqlDdlContractTest {
                 "INSERT INTO stock_order",
                 "UPDATE stock_order",
                 "DELETE FROM stock_order"
+        );
+    }
+
+    @Test
+    void marketRolePostOnlyAlter_isGuardedAndMatchesCanonicalContract() throws IOException {
+        String alterDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_market_role_post_only_alter.sql"),
+                StandardCharsets.UTF_8
+        );
+        String canonicalDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_all.sql"),
+                StandardCharsets.UTF_8
+        );
+
+        assertThat(firstExecutableSqlLine(alterDdl)).isEqualTo("USE STOCK_SERVICE;");
+        assertThat(alterDdl).contains(
+                "information_schema.columns",
+                "ADD COLUMN post_only BOOLEAN NOT NULL DEFAULT FALSE",
+                "information_schema.statistics",
+                "idx_stock_order_post_only_guard",
+                "DROP CHECK chk_stock_order_cancel_reason",
+                "WHEN 'POST_ONLY_WOULD_TAKE' THEN 1"
+        ).doesNotContain(
+                "UPDATE stock_order",
+                "DELETE FROM stock_order",
+                "INSERT INTO stock_order"
+        );
+        assertThat(extractCreateTableBlock(canonicalDdl, "stock_order")).contains(
+                "post_only BOOLEAN NOT NULL DEFAULT FALSE",
+                "KEY idx_stock_order_post_only_guard",
+                "WHEN 'POST_ONLY_WOULD_TAKE' THEN 1"
+        );
+    }
+
+    @Test
+    void marketReferenceVolumeSnapshotAlter_matchesCanonicalContract() throws IOException {
+        String alterDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_market_reference_volume_snapshot_alter.sql"),
+                StandardCharsets.UTF_8
+        );
+        String canonicalDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_all.sql"),
+                StandardCharsets.UTF_8
+        );
+
+        assertThat(firstExecutableSqlLine(alterDdl)).isEqualTo("USE STOCK_SERVICE;");
+        assertThat(normalizeSqlBlock(extractCreateTableBlock(
+                alterDdl,
+                "stock_market_reference_volume_snapshot"
+        ))).isEqualTo(normalizeSqlBlock(extractCreateTableBlock(
+                canonicalDdl,
+                "stock_market_reference_volume_snapshot"
+        )));
+        assertThat(alterDdl).doesNotContain(
+                "UPDATE stock_order",
+                "DELETE FROM stock_order",
+                "INSERT INTO stock_order"
+        );
+    }
+
+    @Test
+    void liquidityRiskCoverageAlter_isGuardedAndCanonicalIncludesItsContract() throws IOException {
+        String alterDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_liquidity_risk_coverage_alter.sql"),
+                StandardCharsets.UTF_8
+        );
+        String canonicalDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_all.sql"),
+                StandardCharsets.UTF_8
+        );
+        String canonicalDailyState = extractCreateTableBlock(
+                canonicalDdl,
+                "stock_liquidity_daily_state"
+        );
+
+        assertThat(firstExecutableSqlLine(alterDdl)).isEqualTo("USE STOCK_SERVICE;");
+        assertThat(alterDdl).contains(
+                "information_schema.columns",
+                "opening_inventory_quantity",
+                "opening_inventory_mark_price",
+                "inventory_market_move_profit",
+                "controllable_risk_profit",
+                "eligible_regular_seconds",
+                "bid_covered_seconds",
+                "ask_covered_seconds",
+                "two_sided_covered_seconds",
+                "last_coverage_observed_at",
+                "quote_gap_count",
+                "current_quote_gap_seconds",
+                "max_quote_gap_seconds",
+                "DROP CHECK chk_stock_liquidity_daily_state_quantity",
+                "DROP CHECK chk_stock_liquidity_daily_state_version"
+        ).doesNotContain(
+                "INSERT INTO stock_order",
+                "UPDATE stock_order",
+                "DELETE FROM stock_order",
+                "UPDATE stock_holding",
+                "DELETE FROM stock_holding"
+        );
+        assertThat(canonicalDailyState).contains(
+                "opening_inventory_quantity BIGINT NOT NULL DEFAULT 0",
+                "opening_inventory_mark_price DECIMAL(19,2) NOT NULL DEFAULT 0.00",
+                "inventory_market_move_profit DECIMAL(19,2) NOT NULL DEFAULT 0.00",
+                "controllable_risk_profit DECIMAL(19,2) NOT NULL DEFAULT 0.00",
+                "eligible_regular_seconds BIGINT NOT NULL DEFAULT 0",
+                "two_sided_covered_seconds BIGINT NOT NULL DEFAULT 0",
+                "max_quote_gap_seconds BIGINT NOT NULL DEFAULT 0",
+                "max_quote_gap_seconds >= current_quote_gap_seconds",
+                "opening_inventory_mark_price >= 0"
         );
     }
 
@@ -1169,7 +1275,7 @@ class StockMysqlDdlContractTest {
     }
 
     @Test
-    void underwriterScaledSupplyAlter_matchesCanonicalAndBatchCopiesWithoutHotLedgerMutation()
+    void underwriterScaledSupplyAlter_matchesBatchCopiesWithoutHotLedgerMutation()
             throws IOException {
         String backDdl = Files.readString(
                 Path.of("src/main/resources/db/ddl/stock_underwriter_scaled_supply_alter.sql"),
@@ -1179,20 +1285,9 @@ class StockMysqlDdlContractTest {
                 Path.of("../stock-batch-service/src/main/resources/db/ddl/stock_underwriter_scaled_supply_alter.sql"),
                 StandardCharsets.UTF_8
         );
-        String canonicalDdl = Files.readString(
-                Path.of("src/main/resources/db/ddl/stock_all.sql"),
-                StandardCharsets.UTF_8
-        );
 
         assertThat(firstExecutableSqlLine(backDdl)).isEqualTo("USE STOCK_SERVICE;");
         assertThat(normalizeSqlBlock(backDdl)).isEqualTo(normalizeSqlBlock(batchDdl));
-        assertThat(normalizeSqlBlock(extractCreateTableBlock(
-                backDdl,
-                "stock_underwriting_daily_supply_state"
-        ))).isEqualTo(normalizeSqlBlock(extractCreateTableBlock(
-                canonicalDdl,
-                "stock_underwriting_daily_supply_state"
-        )));
         assertThat(backDdl).contains(
                 "submitted_quantity <= submission_quantity_limit",
                 "submitted_amount <= submission_amount_limit",
@@ -1205,6 +1300,44 @@ class StockMysqlDdlContractTest {
                 "UPDATE stock_holding",
                 "DELETE FROM stock_holding"
         );
+    }
+
+    @Test
+    void underwriterQuantityAuthorityAlter_isGuardedAndCanonicalUsesQuantityLimit()
+            throws IOException {
+        String alterDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_underwriter_quantity_authority_alter.sql"),
+                StandardCharsets.UTF_8
+        );
+        String canonicalDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_all.sql"),
+                StandardCharsets.UTF_8
+        );
+        String canonicalDailyState = extractCreateTableBlock(
+                canonicalDdl,
+                "stock_underwriting_daily_supply_state"
+        );
+
+        assertThat(firstExecutableSqlLine(alterDdl)).isEqualTo("USE STOCK_SERVICE;");
+        assertThat(alterDdl).contains(
+                "information_schema.table_constraints",
+                "DROP CHECK chk_stock_underwriting_supply_usage",
+                "submitted_quantity <= submission_quantity_limit",
+                "submitted_amount >= 0"
+        ).doesNotContain(
+                "submitted_amount <= submission_amount_limit",
+                "INSERT INTO stock_order",
+                "UPDATE stock_order",
+                "DELETE FROM stock_order",
+                "UPDATE stock_holding",
+                "DELETE FROM stock_holding"
+        );
+        assertThat(canonicalDailyState)
+                .contains(
+                        "submitted_quantity <= submission_quantity_limit",
+                        "submitted_amount >= 0"
+                )
+                .doesNotContain("submitted_amount <= submission_amount_limit");
     }
 
     @Test

@@ -67,11 +67,13 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_liquidity_daily_state_status", Set.of("shadow")),
             Map.entry("chk_stock_liquidity_transition_stage", Set.of("shadow_ready")),
             Map.entry("chk_stock_liquidity_transition_activation", Set.of("shadow_ready")),
-            Map.entry("chk_stock_auto_profile_inventory_mode", Set.of("target_allocation"))
+            Map.entry("chk_stock_auto_profile_inventory_mode", Set.of("target_allocation")),
+            Map.entry("chk_stock_underwriting_supply_usage", Set.of("submission_amount_limit"))
     );
     private static final Map<String, Set<String>> REQUIRED_COLUMNS = requiredColumns();
     private static final Map<String, Set<String>> REQUIRED_NOT_NULL_COLUMNS = Map.ofEntries(
             Map.entry("stock_account", Set.of("participant_category")),
+            Map.entry("stock_order", Set.of("post_only")),
             Map.entry("portfolio_snapshot", Set.of("pending_subscription_asset", "return_rate_status")),
             Map.entry("stock_corporate_action_entitlement", Set.of("forfeited_share_quantity")),
             Map.entry("stock_close_open_order_snapshot", Set.of("source_order_status")),
@@ -98,6 +100,11 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("stock_order_strategy_origin", Set.of(
                     "order_id", "origin_type", "participant_id",
                     "policy_version", "created_at"
+            )),
+            Map.entry("stock_market_reference_volume_snapshot", Set.of(
+                    "simulation_trade_date", "symbol", "reference_daily_volume",
+                    "tradable_shares", "source", "completed_history_days",
+                    "calculated_at", "created_at", "updated_at"
             )),
             Map.entry("stock_institution_portfolio", Set.of(
                     "participant_id", "account_id", "portfolio_code", "display_name",
@@ -183,13 +190,21 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "executed_buy_amount", "executed_sell_amount", "realized_profit",
                     "unrealized_profit", "opening_net_asset_value",
                     "current_net_asset_value", "risk_profit",
+                    "opening_inventory_quantity", "opening_inventory_mark_price",
+                    "inventory_market_move_profit",
+                    "controllable_risk_profit",
                     "target_buy_open_quantity", "target_sell_open_quantity",
                     "last_open_buy_quantity", "last_open_sell_quantity",
                     "external_buy_depth_quantity", "external_sell_depth_quantity",
                     "last_inventory_quantity", "last_projected_inventory_quantity",
                     "blended_price_pressure", "blended_volatility_pressure",
                     "blended_liquidity_pressure", "state_status", "gate_reason",
-                    "quote_run_count", "limit_breached", "policy_version",
+                    "quote_run_count", "limit_breached",
+                    "eligible_regular_seconds", "bid_covered_seconds",
+                    "ask_covered_seconds", "two_sided_covered_seconds",
+                    "quote_gap_count",
+                    "current_quote_gap_seconds", "max_quote_gap_seconds",
+                    "policy_version",
                     "version", "created_at", "updated_at"
             )),
             Map.entry("stock_liquidity_transition", Set.of(
@@ -256,6 +271,11 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_auto_profile_exit_mode", Set.of("signal_driven", "take_profit_first", "hold_losses")),
             Map.entry("chk_stock_auto_profile_inventory_mode", Set.of("signal_driven")),
             Map.entry("chk_stock_order_funding_budget_type", Set.of("payday", "dividend")),
+            Map.entry("chk_stock_order_cancel_reason", Set.of(
+                    "ttl_expired", "reprice", "admin_cancelled",
+                    "participant_withdrawal", "session_close", "policy_change",
+                    "risk_reduction", "role_suspended", "post_only_would_take"
+            )),
             Map.entry("chk_stock_order_auto_behavior_model", Set.of("v3")),
             Map.entry("chk_stock_order_auto_profile_type", AUTO_PARTICIPANT_PROFILE_CHECK_TOKENS),
             Map.entry("chk_stock_order_strategy_origin_type", Set.of(
@@ -346,7 +366,8 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "submitted_buy_quantity", "submitted_sell_quantity",
                     "submitted_buy_amount", "submitted_sell_amount",
                     "executed_buy_quantity", "executed_sell_quantity",
-                    "executed_buy_amount", "executed_sell_amount"
+                    "executed_buy_amount", "executed_sell_amount",
+                    "opening_inventory_quantity", "opening_inventory_mark_price"
             )),
             Map.entry("chk_stock_liquidity_daily_state_price", Set.of(
                     "last_bid_price", "last_ask_price"
@@ -359,7 +380,18 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "quoting", "exempt", "halted", "error"
             )),
             Map.entry("chk_stock_liquidity_daily_state_version", Set.of(
-                    "quote_run_count", "policy_version", "version"
+                    "quote_run_count", "eligible_regular_seconds",
+                    "bid_covered_seconds", "ask_covered_seconds",
+                    "two_sided_covered_seconds", "quote_gap_count",
+                    "current_quote_gap_seconds", "max_quote_gap_seconds",
+                    "policy_version", "version"
+            )),
+            Map.entry("chk_stock_market_reference_volume_quantity", Set.of(
+                    "reference_daily_volume", "tradable_shares", "completed_history_days"
+            )),
+            Map.entry("chk_stock_market_reference_volume_source", Set.of(
+                    "float_fallback", "completed_20_day_adv",
+                    "on_demand_float_fallback"
             )),
             Map.entry("chk_stock_liquidity_transition_stage", Set.of(
                     "pending_activation", "live_active", "suspended"
@@ -390,7 +422,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             )),
             Map.entry("chk_stock_underwriting_supply_usage", Set.of(
                     "submitted_quantity", "submitted_amount",
-                    "submission_quantity_limit", "submission_amount_limit",
+                    "submission_quantity_limit",
                     "generated_order_count", "cancelled_order_count"
             )),
             Map.entry("chk_stock_underwriting_supply_status", Set.of(
@@ -440,6 +472,15 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "manual_participant", "auto_participant", "institutional_investor",
                     "liquidity_provider", "issue_underwriter"
             )),
+            Map.entry("chk_stock_order_cancel_reason", Set.of(
+                    "ttl_expired", "reprice", "admin_cancelled",
+                    "participant_withdrawal", "session_close", "policy_change",
+                    "risk_reduction", "role_suspended", "post_only_would_take"
+            )),
+            Map.entry("chk_stock_market_reference_volume_source", Set.of(
+                    "float_fallback", "completed_20_day_adv",
+                    "on_demand_float_fallback"
+            )),
             Map.entry("chk_stock_auto_share_return_receiver_role", Set.of(
                     "issue_underwriter", "system_custody"
             )),
@@ -470,7 +511,13 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "idx_stock_close_open_order_snapshot_cycle_stream"
             )),
             Map.entry("stock_batch_job_signal", Set.of("idx_stock_batch_job_signal_cycle_id")),
-            Map.entry("stock_order", Set.of("idx_stock_order_account_status_created")),
+            Map.entry("stock_order", Set.of(
+                    "idx_stock_order_account_status_created",
+                    "idx_stock_order_post_only_guard"
+            )),
+            Map.entry("stock_market_reference_volume_snapshot", Set.of(
+                    "idx_stock_market_reference_volume_symbol_date"
+            )),
             Map.entry("stock_market_participant", Set.of(
                     "uk_stock_market_participant_code",
                     "uk_stock_market_participant_self_trade_group",
@@ -872,7 +919,13 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
         requirements.put("stock_order", Set.of(
                 "origin_type", "self_trade_group_id",
                 "funding_budget_type", "expires_at", "auto_profile_type", "auto_behavior_model_version",
-                "auto_policy_version", "auto_behavior_event_sequence", "decision_urgency", "cancel_reason"
+                "auto_policy_version", "auto_behavior_event_sequence", "decision_urgency",
+                "post_only", "cancel_reason"
+        ));
+        requirements.put("stock_market_reference_volume_snapshot", Set.of(
+                "simulation_trade_date", "symbol", "reference_daily_volume",
+                "tradable_shares", "source", "completed_history_days",
+                "calculated_at", "created_at", "updated_at"
         ));
         requirements.put("stock_auto_participant_policy_revision", Set.of(
                 "policy_version", "status", "effective_trade_date", "runtime_enabled",
@@ -984,6 +1037,9 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "executed_buy_amount", "executed_sell_amount", "realized_profit",
                 "unrealized_profit", "opening_net_asset_value",
                 "current_net_asset_value", "risk_profit",
+                "opening_inventory_quantity", "opening_inventory_mark_price",
+                "inventory_market_move_profit",
+                "controllable_risk_profit",
                 "target_buy_open_quantity", "target_sell_open_quantity",
                 "last_open_buy_quantity", "last_open_sell_quantity",
                 "external_buy_depth_quantity", "external_sell_depth_quantity",
@@ -991,6 +1047,10 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "last_projected_inventory_quantity", "blended_price_pressure",
                 "blended_volatility_pressure", "blended_liquidity_pressure",
                 "state_status", "gate_reason", "quote_run_count", "limit_breached",
+                "eligible_regular_seconds", "bid_covered_seconds",
+                "ask_covered_seconds", "two_sided_covered_seconds",
+                "last_coverage_observed_at", "quote_gap_count",
+                "current_quote_gap_seconds", "max_quote_gap_seconds",
                 "policy_version", "version", "created_at", "updated_at"
         ));
         requirements.put("stock_liquidity_transition", Set.of(

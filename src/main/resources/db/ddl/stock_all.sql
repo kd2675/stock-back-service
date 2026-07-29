@@ -635,6 +635,7 @@ CREATE TABLE IF NOT EXISTS stock_order (
   auto_policy_version BIGINT NULL,
   auto_behavior_event_sequence BIGINT NULL,
   decision_urgency VARCHAR(30) NULL,
+  post_only BOOLEAN NOT NULL DEFAULT FALSE,
   cancel_reason VARCHAR(40) NULL,
   created_at DATETIME NOT NULL,
   updated_at DATETIME NOT NULL,
@@ -645,6 +646,10 @@ CREATE TABLE IF NOT EXISTS stock_order (
   KEY idx_stock_order_account_status_created (account_id, status, created_at),
   KEY idx_stock_order_account_symbol_created (account_id, symbol, created_at),
   KEY idx_stock_order_market_status_symbol (market_type, status, symbol),
+  KEY idx_stock_order_post_only_guard (
+    symbol, side, market_type, order_type, status,
+    limit_price, created_at, id
+  ),
   KEY idx_stock_order_market_status_side (market_type, status, side),
   KEY idx_stock_order_market_status_account_time (market_type, status, account_id, created_at),
   KEY idx_stock_order_market_account_time (market_type, account_id, created_at),
@@ -707,6 +712,7 @@ CREATE TABLE IF NOT EXISTS stock_order (
       WHEN 'POLICY_CHANGE' THEN 1
       WHEN 'RISK_REDUCTION' THEN 1
       WHEN 'ROLE_SUSPENDED' THEN 1
+      WHEN 'POST_ONLY_WOULD_TAKE' THEN 1
       ELSE 0
     END = 1
   ),
@@ -2299,6 +2305,10 @@ CREATE TABLE IF NOT EXISTS stock_liquidity_daily_state (
   opening_net_asset_value DECIMAL(19,2) NOT NULL DEFAULT 0.00,
   current_net_asset_value DECIMAL(19,2) NOT NULL DEFAULT 0.00,
   risk_profit DECIMAL(19,2) NOT NULL DEFAULT 0.00,
+  opening_inventory_quantity BIGINT NOT NULL DEFAULT 0,
+  opening_inventory_mark_price DECIMAL(19,2) NOT NULL DEFAULT 0.00,
+  inventory_market_move_profit DECIMAL(19,2) NOT NULL DEFAULT 0.00,
+  controllable_risk_profit DECIMAL(19,2) NOT NULL DEFAULT 0.00,
   target_buy_open_quantity BIGINT NOT NULL DEFAULT 0,
   target_sell_open_quantity BIGINT NOT NULL DEFAULT 0,
   last_open_buy_quantity BIGINT NOT NULL DEFAULT 0,
@@ -2316,6 +2326,14 @@ CREATE TABLE IF NOT EXISTS stock_liquidity_daily_state (
   gate_reason VARCHAR(120) NOT NULL DEFAULT 'NOT_RUN',
   quote_run_count BIGINT NOT NULL DEFAULT 0,
   limit_breached BOOLEAN NOT NULL DEFAULT FALSE,
+  eligible_regular_seconds BIGINT NOT NULL DEFAULT 0,
+  bid_covered_seconds BIGINT NOT NULL DEFAULT 0,
+  ask_covered_seconds BIGINT NOT NULL DEFAULT 0,
+  two_sided_covered_seconds BIGINT NOT NULL DEFAULT 0,
+  last_coverage_observed_at DATETIME NULL,
+  quote_gap_count BIGINT NOT NULL DEFAULT 0,
+  current_quote_gap_seconds BIGINT NOT NULL DEFAULT 0,
+  max_quote_gap_seconds BIGINT NOT NULL DEFAULT 0,
   policy_version BIGINT NOT NULL,
   version BIGINT NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL,
@@ -2345,6 +2363,8 @@ CREATE TABLE IF NOT EXISTS stock_liquidity_daily_state (
     AND executed_sell_amount >= 0
     AND opening_net_asset_value >= 0
     AND current_net_asset_value >= 0
+    AND opening_inventory_quantity >= 0
+    AND opening_inventory_mark_price >= 0
     AND target_buy_open_quantity >= 0
     AND target_sell_open_quantity >= 0
     AND last_open_buy_quantity >= 0
@@ -2378,7 +2398,16 @@ CREATE TABLE IF NOT EXISTS stock_liquidity_daily_state (
     END = 1
   ),
   CONSTRAINT chk_stock_liquidity_daily_state_version CHECK (
-    quote_run_count >= 0 AND policy_version > 0 AND version >= 0
+    quote_run_count >= 0
+    AND eligible_regular_seconds >= 0
+    AND bid_covered_seconds BETWEEN 0 AND eligible_regular_seconds
+    AND ask_covered_seconds BETWEEN 0 AND eligible_regular_seconds
+    AND two_sided_covered_seconds BETWEEN 0 AND eligible_regular_seconds
+    AND quote_gap_count >= 0
+    AND current_quote_gap_seconds >= 0
+    AND max_quote_gap_seconds >= current_quote_gap_seconds
+    AND policy_version > 0
+    AND version >= 0
   )
 );
 
@@ -2471,6 +2500,35 @@ CREATE TABLE IF NOT EXISTS stock_order_book_daily_regime (
   CONSTRAINT chk_stock_order_book_daily_regime_volatility CHECK (volatility_pressure between -100 and 100),
   CONSTRAINT chk_stock_order_book_daily_regime_liquidity CHECK (liquidity_pressure between -100 and 100),
   CONSTRAINT chk_stock_order_book_daily_regime_aggression CHECK (execution_aggression_pressure between -100 and 100)
+);
+
+CREATE TABLE IF NOT EXISTS stock_market_reference_volume_snapshot (
+  simulation_trade_date DATE NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  reference_daily_volume BIGINT NOT NULL,
+  tradable_shares BIGINT NOT NULL,
+  source VARCHAR(40) NOT NULL,
+  completed_history_days INT NOT NULL,
+  calculated_at DATETIME NOT NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (simulation_trade_date, symbol),
+  KEY idx_stock_market_reference_volume_symbol_date (
+    symbol, simulation_trade_date
+  ),
+  CONSTRAINT chk_stock_market_reference_volume_quantity CHECK (
+    reference_daily_volume > 0
+    AND tradable_shares > 0
+    AND completed_history_days BETWEEN 0 AND 20
+  ),
+  CONSTRAINT chk_stock_market_reference_volume_source CHECK (
+    CASE source
+      WHEN 'FLOAT_FALLBACK' THEN 1
+      WHEN 'COMPLETED_20_DAY_ADV' THEN 1
+      WHEN 'ON_DEMAND_FLOAT_FALLBACK' THEN 1
+      ELSE 0
+    END = 1
+  )
 );
 
 CREATE TABLE IF NOT EXISTS stock_order_book_regime_modifier (
@@ -2923,7 +2981,6 @@ CREATE TABLE IF NOT EXISTS stock_underwriting_daily_supply_state (
     submitted_quantity >= 0
     AND submitted_amount >= 0
     AND submitted_quantity <= submission_quantity_limit
-    AND submitted_amount <= submission_amount_limit
     AND generated_order_count >= 0
     AND cancelled_order_count >= 0
   ),
