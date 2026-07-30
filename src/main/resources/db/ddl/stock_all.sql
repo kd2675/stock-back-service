@@ -699,6 +699,13 @@ CREATE TABLE IF NOT EXISTS stock_order (
       WHEN 'OPERATIONAL_QUOTE' THEN 1
       WHEN 'POSITION_TARGET' THEN 1
       WHEN 'POSITION_EXIT' THEN 1
+      WHEN 'PORTFOLIO_REBALANCE' THEN 1
+      WHEN 'TAKE_PROFIT' THEN 1
+      WHEN 'STOP_LOSS' THEN 1
+      WHEN 'HOLDING_PERIOD_EXIT' THEN 1
+      WHEN 'SESSION_CLOSE' THEN 1
+      WHEN 'PRICE_LIMIT_EXIT' THEN 1
+      WHEN 'FUNDING_ACCUMULATION' THEN 1
       ELSE 0
     END = 1
   ),
@@ -1794,7 +1801,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_market_config (
   secondary_liquidity_pressure_bias INT NOT NULL DEFAULT 0,
   secondary_execution_aggression_pressure_bias INT NOT NULL DEFAULT 0,
   max_order_quantity INT NOT NULL,
-  order_ttl_seconds INT NOT NULL,
+  order_ttl_seconds INT NOT NULL DEFAULT 3000,
   updated_at DATETIME NOT NULL,
   PRIMARY KEY (symbol),
   KEY idx_stock_auto_market_enabled (enabled, symbol),
@@ -2749,7 +2756,7 @@ INSERT INTO stock_auto_participant_policy_revision(
 )
 SELECT
     'ACTIVE', '1970-01-01', b'1',
-    '{"model":"V3","executionIntercept":-0.35,"signalSensitivity":1.70,"fatigueSensitivity":1.15,"fatigueHalfLifeSeconds":2700,"reentryTauSeconds":180,"ordinaryQuantityGamma":3.0,"rareLargeOrderProbability":0.025}',
+    '{"model":"V3","executionIntercept":-0.35,"signalSensitivity":1.70,"fatigueSensitivity":1.15,"fatigueHalfLifeSeconds":2700,"reentryTauSeconds":180,"ordinaryQuantityGamma":3.0,"rareLargeOrderProbability":0.025,"voluntaryAttentionScale":1.0,"executionInterceptOffset":0.0,"profileFollowThroughScale":1.0,"ordinaryChildNotionalRate":0.003,"dailyEmergencyTurnoverRate":2.0,"policyCalibrationId":"V3_BASELINE","flowScaleTarget":1.0,"rolloutStage":0}',
     'SYSTEM', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL
 WHERE NOT EXISTS (
     SELECT 1
@@ -2772,6 +2779,10 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
   fatigue_updated_at DATETIME NOT NULL,
   submitted_order_count BIGINT NOT NULL DEFAULT 0,
   submitted_notional DECIMAL(24,2) NOT NULL DEFAULT 0.00,
+  rare_large_order_count BIGINT NOT NULL DEFAULT 0,
+  observed_submitted_order_count BIGINT NOT NULL DEFAULT 0,
+  observed_submitted_notional DECIMAL(24,2) NOT NULL DEFAULT 0.00,
+  observed_rare_large_order_count BIGINT NOT NULL DEFAULT 0,
   observed_execution_count BIGINT NOT NULL DEFAULT 0,
   observed_execution_notional DECIMAL(24,2) NOT NULL DEFAULT 0.00,
   observed_cancel_count BIGINT NOT NULL DEFAULT 0,
@@ -2810,10 +2821,15 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
   CONSTRAINT chk_stock_auto_behavior_event_sequence CHECK (event_sequence >= 0),
   CONSTRAINT chk_stock_auto_behavior_fatigue CHECK (fatigue_score >= 0),
   CONSTRAINT chk_stock_auto_behavior_submission CHECK (
-    submitted_order_count >= 0 AND submitted_notional >= 0
+    submitted_order_count >= 0
+    AND submitted_notional >= 0
+    AND rare_large_order_count >= 0
   ),
   CONSTRAINT chk_stock_auto_behavior_observed CHECK (
-    observed_execution_count >= 0
+    observed_submitted_order_count >= 0
+    AND observed_submitted_notional >= 0
+    AND observed_rare_large_order_count >= 0
+    AND observed_execution_count >= 0
     AND observed_execution_notional >= 0
     AND observed_cancel_count >= 0
   ),
@@ -2876,7 +2892,12 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_execution_retry (
   PRIMARY KEY (source_order_id),
   KEY idx_stock_auto_execution_retry_due (account_id, retry_at, source_order_id),
   CONSTRAINT chk_stock_auto_execution_retry_objective CHECK (
-    execution_objective IN ('POSITION_TARGET', 'POSITION_EXIT')
+    execution_objective IN (
+      'POSITION_TARGET', 'POSITION_EXIT',
+      'PORTFOLIO_REBALANCE', 'TAKE_PROFIT', 'STOP_LOSS',
+      'HOLDING_PERIOD_EXIT', 'SESSION_CLOSE', 'PRICE_LIMIT_EXIT',
+      'FUNDING_ACCUMULATION'
+    )
   ),
   CONSTRAINT chk_stock_auto_execution_retry_side CHECK (
     side IN ('BUY', 'SELL')

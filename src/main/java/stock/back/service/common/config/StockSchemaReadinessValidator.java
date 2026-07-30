@@ -996,7 +996,9 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "simulation_trade_date", "account_id", "user_key", "profile_type",
                 "policy_version", "participant_config_version", "activity_state", "activity_session",
                 "daily_seed", "event_sequence", "fatigue_score", "fatigue_updated_at",
-                "submitted_order_count", "submitted_notional", "observed_execution_count",
+                "submitted_order_count", "submitted_notional", "rare_large_order_count",
+                "observed_submitted_order_count", "observed_submitted_notional",
+                "observed_rare_large_order_count", "observed_execution_count",
                 "observed_execution_notional", "observed_cancel_count", "last_attention_at",
                 "last_decision_at", "last_order_at", "last_result_reason", "last_hold_reason",
                 "optimistic_version", "created_at", "updated_at"
