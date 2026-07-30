@@ -853,6 +853,56 @@ class StockMysqlDdlContractTest {
     }
 
     @Test
+    void institutionExecutionProgramAlter_matchesCanonicalAndBatchCopies()
+            throws IOException {
+        String backDdl = Files.readString(
+                Path.of(
+                        "src/main/resources/db/ddl/"
+                                + "stock_institution_execution_program_alter.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+        String batchDdl = Files.readString(
+                Path.of(
+                        "../stock-batch-service/src/main/resources/db/ddl/"
+                                + "stock_institution_execution_program_alter.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+        String canonicalDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_all.sql"),
+                StandardCharsets.UTF_8
+        );
+
+        assertThat(firstExecutableSqlLine(backDdl)).isEqualTo("USE STOCK_SERVICE;");
+        assertThat(normalizeSqlBlock(backDdl)).isEqualTo(normalizeSqlBlock(batchDdl));
+        assertThat(normalizeSqlBlock(extractCreateTableBlock(
+                backDdl,
+                "stock_institution_execution_program"
+        ))).isEqualTo(normalizeSqlBlock(extractCreateTableBlock(
+                canonicalDdl,
+                "stock_institution_execution_program"
+        )));
+        assertThat(backDdl).contains(
+                "build_horizon_days",
+                "build_participation_rate",
+                "execution_urgency_rate",
+                "execution_program_generation",
+                "program_remaining_quantity",
+                "pov_headroom_quantity",
+                "scheduled_daily_quantity",
+                "schedule_headroom_quantity",
+                "schedule_trade_date",
+                "DROP CHECK chk_stock_institution_decision_item_trade",
+                "DROP CHECK chk_stock_institution_order_intent_pressure"
+        ).doesNotContain(
+                "INSERT INTO stock_order",
+                "UPDATE stock_order",
+                "DELETE FROM stock_order"
+        );
+    }
+
+    @Test
     void institutionLiveOnlyAlter_matchesBatchCopyAndRetiresPendingLegacyModes()
             throws IOException {
         String backDdl = Files.readString(

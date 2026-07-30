@@ -73,6 +73,22 @@ public class InstitutionEmergencyStopService {
                     reason,
                     actor
             );
+            jdbcTemplate.update(
+                    """
+                    update stock_institution_execution_program
+                       set status = 'CANCELLED',
+                           committed_quantity = 0,
+                           last_order_status = 'ADMIN_EMERGENCY_SUSPEND',
+                           completed_at = ?,
+                           updated_at = ?,
+                           version = version + 1
+                     where portfolio_id = ?
+                       and status in ('ACTIVE', 'WAITING_MINIMUM_LOT')
+                    """,
+                    clock.simulationDateTime(),
+                    clock.simulationDateTime(),
+                    portfolioId
+            );
             marketRoleOrderCleanupService.cancelOpenOrderBookOrders(
                     target.accountId(),
                     "INSTITUTIONAL_INVESTOR",

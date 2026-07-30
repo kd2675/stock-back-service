@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS stock_institution_portfolio (
   daily_turnover_limit_rate DECIMAL(8,6) NOT NULL DEFAULT 0.050000,
   max_decision_turnover_rate DECIMAL(8,6) NOT NULL DEFAULT 0.020000,
   decision_interval_minutes INT NOT NULL DEFAULT 60,
+  build_horizon_days INT NOT NULL DEFAULT 20,
+  build_participation_rate DECIMAL(8,6) NOT NULL DEFAULT 0.080000,
   next_decision_at DATETIME NULL,
   policy_version BIGINT NOT NULL DEFAULT 1,
   created_at DATETIME NOT NULL,
@@ -70,6 +72,11 @@ CREATE TABLE IF NOT EXISTS stock_institution_portfolio (
   ),
   CONSTRAINT chk_stock_institution_portfolio_interval CHECK (
     decision_interval_minutes BETWEEN 5 AND 1440
+  ),
+  CONSTRAINT chk_stock_institution_portfolio_build CHECK (
+    build_horizon_days BETWEEN 1 AND 60
+    AND build_participation_rate > 0
+    AND build_participation_rate <= 0.200000
   ),
   CONSTRAINT chk_stock_institution_portfolio_version CHECK (policy_version > 0)
 );
@@ -172,6 +179,21 @@ CREATE TABLE IF NOT EXISTS stock_institution_decision_item (
   raw_trade_amount DECIMAL(19,2) NOT NULL,
   gated_trade_amount DECIMAL(19,2) NOT NULL,
   gated_quantity BIGINT NOT NULL,
+  target_quantity BIGINT NOT NULL DEFAULT 0,
+  execution_program_generation BIGINT NOT NULL DEFAULT 0,
+  program_remaining_quantity BIGINT NOT NULL DEFAULT 0,
+  program_committed_quantity BIGINT NOT NULL DEFAULT 0,
+  residual_target_amount DECIMAL(19,2) NOT NULL DEFAULT 0.00,
+  execution_urgency_rate DECIMAL(8,6) NOT NULL DEFAULT 0.000000,
+  effective_participation_rate DECIMAL(8,6) NOT NULL DEFAULT 0.000000,
+  intraday_market_volume BIGINT NOT NULL DEFAULT 0,
+  pov_headroom_quantity BIGINT NOT NULL DEFAULT 0,
+  scheduled_daily_quantity BIGINT NOT NULL DEFAULT 0,
+  schedule_headroom_quantity BIGINT NOT NULL DEFAULT 0,
+  program_schedule_trade_date DATE NULL,
+  execution_program_status VARCHAR(30) NOT NULL DEFAULT 'COMPLETED',
+  program_started_trade_date DATE NULL,
+  program_target_completion_date DATE NULL,
   action VARCHAR(10) NOT NULL,
   decision_reason VARCHAR(50) NOT NULL,
   gate_reason VARCHAR(100) NOT NULL,
@@ -223,12 +245,31 @@ CREATE TABLE IF NOT EXISTS stock_institution_decision_item (
     AND gated_trade_amount >= 0
     AND gated_trade_amount <= raw_trade_amount
     AND gated_quantity >= 0
+    AND target_quantity >= 0
+    AND execution_program_generation >= 0
+    AND program_remaining_quantity >= 0
+    AND program_committed_quantity >= 0
+    AND residual_target_amount >= 0
+    AND execution_urgency_rate BETWEEN 0 AND 1
+    AND effective_participation_rate BETWEEN 0 AND 0.200000
+    AND intraday_market_volume >= 0
+    AND pov_headroom_quantity >= 0
+    AND scheduled_daily_quantity >= 0
+    AND schedule_headroom_quantity BETWEEN 0 AND scheduled_daily_quantity
     AND reference_daily_volume > 0
     AND remaining_daily_quantity_budget >= 0
     AND remaining_daily_notional_budget >= 0
   ),
   CONSTRAINT chk_stock_institution_decision_item_action CHECK (
     CASE `action` WHEN 'BUY' THEN 1 WHEN 'SELL' THEN 1 WHEN 'HOLD' THEN 1 ELSE 0 END = 1
+  ),
+  CONSTRAINT chk_stock_institution_decision_item_program_status CHECK (
+    CASE execution_program_status
+      WHEN 'ACTIVE' THEN 1
+      WHEN 'WAITING_MINIMUM_LOT' THEN 1
+      WHEN 'COMPLETED' THEN 1
+      ELSE 0
+    END = 1
   )
 );
 
@@ -291,7 +332,9 @@ CREATE TABLE IF NOT EXISTS stock_institution_order_intent (
   planned_amount DECIMAL(19,2) NOT NULL,
   reference_daily_volume BIGINT NOT NULL,
   execution_aggression_pressure DECIMAL(8,6) NOT NULL,
+  execution_urgency_rate DECIMAL(8,6) NOT NULL DEFAULT 0.000000,
   policy_version BIGINT NOT NULL,
+  execution_program_generation BIGINT NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
   attempt_count INT NOT NULL DEFAULT 0,
   submitted_order_id BIGINT NULL,
@@ -321,6 +364,11 @@ CREATE TABLE IF NOT EXISTS stock_institution_order_intent (
   ),
   CONSTRAINT chk_stock_institution_order_intent_pressure CHECK (
     execution_aggression_pressure BETWEEN -1 AND 1
+    AND execution_urgency_rate BETWEEN 0 AND 1
+    AND (
+      execution_program_generation IS NULL
+      OR execution_program_generation > 0
+    )
   ),
   CONSTRAINT chk_stock_institution_order_intent_status CHECK (
     CASE status
@@ -352,6 +400,83 @@ CREATE TABLE IF NOT EXISTS stock_institution_order_intent (
   CONSTRAINT chk_stock_institution_order_intent_version CHECK (policy_version > 0),
   CONSTRAINT chk_stock_institution_order_intent_attempt CHECK (
     attempt_count BETWEEN 0 AND 3
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_institution_execution_program (
+  portfolio_id BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  policy_version BIGINT NOT NULL,
+  program_generation BIGINT NOT NULL,
+  side VARCHAR(10) NOT NULL,
+  status VARCHAR(30) NOT NULL,
+  arrival_price DECIMAL(19,2) NOT NULL,
+  target_quantity BIGINT NOT NULL,
+  remaining_quantity BIGINT NOT NULL,
+  committed_quantity BIGINT NOT NULL,
+  target_amount DECIMAL(19,2) NOT NULL,
+  residual_target_amount DECIMAL(19,2) NOT NULL,
+  cumulative_filled_quantity BIGINT NOT NULL DEFAULT 0,
+  cumulative_filled_amount DECIMAL(19,2) NOT NULL DEFAULT 0.00,
+  started_trade_date DATE NULL,
+  target_completion_date DATE NULL,
+  urgency_rate DECIMAL(8,6) NOT NULL,
+  effective_participation_rate DECIMAL(8,6) NOT NULL,
+  intraday_market_volume BIGINT NOT NULL,
+  pov_headroom_quantity BIGINT NOT NULL,
+  scheduled_daily_quantity BIGINT NOT NULL,
+  schedule_headroom_quantity BIGINT NOT NULL,
+  schedule_trade_date DATE NOT NULL,
+  last_decision_run_id BIGINT NULL,
+  last_order_id BIGINT NULL,
+  last_order_status VARCHAR(30) NULL,
+  completed_at DATETIME NULL,
+  version BIGINT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (portfolio_id, symbol),
+  KEY idx_stock_institution_execution_program_status (
+    status, target_completion_date, portfolio_id, symbol
+  ),
+  KEY idx_stock_institution_execution_program_order (last_order_id),
+  CONSTRAINT chk_stock_institution_execution_program_side CHECK (
+    CASE side WHEN 'BUY' THEN 1 WHEN 'SELL' THEN 1 WHEN 'HOLD' THEN 1 ELSE 0 END = 1
+  ),
+  CONSTRAINT chk_stock_institution_execution_program_status CHECK (
+    CASE status
+      WHEN 'ACTIVE' THEN 1
+      WHEN 'WAITING_MINIMUM_LOT' THEN 1
+      WHEN 'COMPLETED' THEN 1
+      WHEN 'CANCELLED' THEN 1
+      ELSE 0
+    END = 1
+  ),
+  CONSTRAINT chk_stock_institution_execution_program_quantity CHECK (
+    target_quantity >= 0
+    AND remaining_quantity >= 0
+    AND committed_quantity >= 0
+    AND committed_quantity <= target_quantity
+    AND cumulative_filled_quantity >= 0
+    AND cumulative_filled_quantity + remaining_quantity + committed_quantity
+        <= target_quantity
+  ),
+  CONSTRAINT chk_stock_institution_execution_program_amount CHECK (
+    arrival_price >= 0
+    AND
+    target_amount >= 0
+    AND residual_target_amount >= 0
+    AND cumulative_filled_amount >= 0
+  ),
+  CONSTRAINT chk_stock_institution_execution_program_rate CHECK (
+    urgency_rate BETWEEN 0 AND 1
+    AND effective_participation_rate BETWEEN 0 AND 0.200000
+    AND intraday_market_volume >= 0
+    AND pov_headroom_quantity >= 0
+    AND scheduled_daily_quantity >= 0
+    AND schedule_headroom_quantity BETWEEN 0 AND scheduled_daily_quantity
+  ),
+  CONSTRAINT chk_stock_institution_execution_program_version CHECK (
+    policy_version > 0 AND program_generation > 0 AND version >= 0
   )
 );
 

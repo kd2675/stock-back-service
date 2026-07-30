@@ -43,6 +43,7 @@ TRUNCATE TABLE stock_auto_participant_daily_behavior_state;
 TRUNCATE TABLE stock_liquidity_daily_state;
 TRUNCATE TABLE stock_underwriting_daily_supply_state;
 TRUNCATE TABLE stock_institution_order_intent;
+TRUNCATE TABLE stock_institution_execution_program;
 TRUNCATE TABLE stock_institution_decision_item;
 TRUNCATE TABLE stock_institution_decision_run;
 TRUNCATE TABLE stock_institution_daily_budget;

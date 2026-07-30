@@ -39,6 +39,7 @@ TRUNCATE TABLE stock_liquidity_daily_state;
 TRUNCATE TABLE stock_liquidity_transition;
 TRUNCATE TABLE stock_liquidity_mandate;
 TRUNCATE TABLE stock_institution_order_intent;
+TRUNCATE TABLE stock_institution_execution_program;
 TRUNCATE TABLE stock_institution_decision_item;
 TRUNCATE TABLE stock_institution_decision_run;
 TRUNCATE TABLE stock_institution_daily_budget;

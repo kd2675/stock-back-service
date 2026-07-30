@@ -129,6 +129,8 @@ public class InstitutionPortfolioRecommendationService {
                                 policy.dailyTurnoverLimitRate(),
                                 policy.maxDecisionTurnoverRate(),
                                 policy.decisionIntervalMinutes(),
+                                policy.buildHorizonDays(),
+                                policy.buildParticipationRate(),
                                 policy.pricePressureSensitivity(),
                                 policy.momentumSensitivity(),
                                 policy.valueSensitivity(),

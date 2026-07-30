@@ -28,8 +28,9 @@ final class InstitutionPortfolioPolicyCatalog {
                     decimal("0.800000"), decimal("0.015000"), decimal("0.020000"),
                     decimal("0.005000"), decimal("0.002000"),
                     decimal("0.050000"), decimal("0.020000"), 120,
+                    20, decimal("0.080000"),
                     decimal("0.020000"), decimal("0.020000"),
-                    decimal("0.020000"), decimal("0.020000"), decimal("0.050000")
+                    decimal("0.020000"), decimal("0.020000"), decimal("0.030000")
             ),
             new Policy(
                     "VALUE_CONTRARIAN", "가치·역추세형",
@@ -40,8 +41,9 @@ final class InstitutionPortfolioPolicyCatalog {
                     decimal("0.750000"), decimal("0.020000"), decimal("0.020000"),
                     decimal("0.005000"), decimal("0.002000"),
                     decimal("0.100000"), decimal("0.030000"), 90,
+                    15, decimal("0.100000"),
                     decimal("-0.120000"), decimal("-0.020000"),
-                    decimal("0.250000"), decimal("0.080000"), decimal("0.080000")
+                    decimal("0.250000"), decimal("0.080000"), decimal("0.050000")
             ),
             new Policy(
                     "MOMENTUM", "모멘텀형",
@@ -52,8 +54,9 @@ final class InstitutionPortfolioPolicyCatalog {
                     decimal("0.600000"), decimal("0.025000"), decimal("0.025000"),
                     decimal("0.006000"), decimal("0.002500"),
                     decimal("0.150000"), decimal("0.040000"), 60,
+                    12, decimal("0.120000"),
                     decimal("0.150000"), decimal("0.250000"),
-                    decimal("-0.030000"), decimal("0.100000"), decimal("0.120000")
+                    decimal("-0.030000"), decimal("0.100000"), decimal("0.080000")
             ),
             new Policy(
                     "ACTIVE_SHORT_TERM", "단기 적극운용형",
@@ -64,8 +67,9 @@ final class InstitutionPortfolioPolicyCatalog {
                     decimal("0.400000"), decimal("0.030000"), decimal("0.030000"),
                     decimal("0.008000"), decimal("0.003000"),
                     decimal("0.200000"), decimal("0.050000"), 30,
+                    10, decimal("0.150000"),
                     decimal("0.200000"), decimal("0.200000"),
-                    decimal("0.000000"), decimal("0.120000"), decimal("0.180000")
+                    decimal("0.000000"), decimal("0.120000"), decimal("0.100000")
             )
     );
 
@@ -121,6 +125,8 @@ final class InstitutionPortfolioPolicyCatalog {
             BigDecimal dailyTurnoverLimitRate,
             BigDecimal maxDecisionTurnoverRate,
             int decisionIntervalMinutes,
+            int buildHorizonDays,
+            BigDecimal buildParticipationRate,
             BigDecimal pricePressureSensitivity,
             BigDecimal momentumSensitivity,
             BigDecimal valueSensitivity,

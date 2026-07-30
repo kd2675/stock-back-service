@@ -109,6 +109,8 @@ public class InstitutionPortfolioQueryService {
                                portfolio.daily_turnover_limit_rate,
                                portfolio.max_decision_turnover_rate,
                                portfolio.decision_interval_minutes,
+                               portfolio.build_horizon_days,
+                               portfolio.build_participation_rate,
                                portfolio.next_decision_at,
                                coalesce(holding_summary.holding_market_value, 0) as holding_market_value,
                                coalesce(order_summary.open_buy_reserved_cash, 0) as open_buy_reserved_cash,
@@ -148,7 +150,11 @@ public class InstitutionPortfolioQueryService {
                                coalesce(budget_summary.submitted_buy_amount, 0)
                                    as daily_submitted_buy_amount,
                                coalesce(budget_summary.submitted_sell_amount, 0)
-                                   as daily_submitted_sell_amount
+                                   as daily_submitted_sell_amount,
+                               coalesce(budget_summary.executed_buy_amount, 0)
+                                   as daily_executed_buy_amount,
+                               coalesce(budget_summary.executed_sell_amount, 0)
+                                   as daily_executed_sell_amount
                           from stock_institution_portfolio portfolio
                           join stock_market_participant participant
                             on participant.id = portfolio.participant_id
@@ -198,7 +204,9 @@ public class InstitutionPortfolioQueryService {
                                      sum(budget.planned_buy_amount) as planned_buy_amount,
                                      sum(budget.planned_sell_amount) as planned_sell_amount,
                                      sum(budget.submitted_buy_amount) as submitted_buy_amount,
-                                     sum(budget.submitted_sell_amount) as submitted_sell_amount
+                                     sum(budget.submitted_sell_amount) as submitted_sell_amount,
+                                     sum(budget.executed_buy_amount) as executed_buy_amount,
+                                     sum(budget.executed_sell_amount) as executed_sell_amount
                                 from stock_institution_daily_budget budget
                                where budget.simulation_trade_date = :simulationTradeDate
                                group by budget.portfolio_id
@@ -280,7 +288,76 @@ public class InstitutionPortfolioQueryService {
                                coalesce(order_intent.submitted_quantity, 0)
                                    as submitted_quantity,
                                order_intent.submission_reason,
-                               order_intent.submitted_at
+                               order_intent.submitted_at,
+                               execution_program.side as execution_program_side,
+                               execution_program.status as execution_program_status,
+                               coalesce(execution_program.program_generation, 0)
+                                   as execution_program_generation,
+                               coalesce(execution_program.target_quantity, 0)
+                                   as execution_program_target_quantity,
+                               coalesce(execution_program.remaining_quantity, 0)
+                                   as execution_program_remaining_quantity,
+                               coalesce(execution_program.committed_quantity, 0)
+                                   as execution_program_committed_quantity,
+                               coalesce(execution_program.target_amount, 0)
+                                   as execution_program_target_amount,
+                               coalesce(execution_program.residual_target_amount, 0)
+                                   as execution_program_residual_target_amount,
+                               coalesce(execution_program.cumulative_filled_quantity, 0)
+                                   as execution_program_cumulative_filled_quantity,
+                               coalesce(execution_program.cumulative_filled_amount, 0)
+                                   as execution_program_cumulative_filled_amount,
+                               coalesce(execution_program.arrival_price, 0)
+                                   as execution_program_arrival_price,
+                               case
+                                   when execution_program.cumulative_filled_quantity > 0
+                                   then execution_program.cumulative_filled_amount
+                                       / execution_program.cumulative_filled_quantity
+                                   else 0
+                               end as execution_program_average_filled_price,
+                               case
+                                   when execution_program.target_quantity > 0
+                                   then cast(
+                                       execution_program.cumulative_filled_quantity
+                                       as decimal(38,10)
+                                   )
+                                       / execution_program.target_quantity
+                                   else 0
+                               end as execution_program_completion_rate,
+                               case
+                                   when execution_program.arrival_price > 0
+                                    and execution_program.cumulative_filled_quantity > 0
+                                   then case execution_program.side
+                                       when 'BUY' then (
+                                           execution_program.cumulative_filled_amount
+                                               / execution_program.cumulative_filled_quantity
+                                           - execution_program.arrival_price
+                                       ) / execution_program.arrival_price
+                                       when 'SELL' then (
+                                           execution_program.arrival_price
+                                           - execution_program.cumulative_filled_amount
+                                               / execution_program.cumulative_filled_quantity
+                                       ) / execution_program.arrival_price
+                                       else 0
+                                   end
+                                   else 0
+                               end as execution_program_slippage_rate,
+                               coalesce(execution_program.urgency_rate, 0)
+                                   as execution_urgency_rate,
+                               coalesce(execution_program.effective_participation_rate, 0)
+                                   as effective_participation_rate,
+                               coalesce(execution_program.intraday_market_volume, 0)
+                                   as intraday_market_volume,
+                               coalesce(execution_program.pov_headroom_quantity, 0)
+                                   as pov_headroom_quantity,
+                               coalesce(execution_program.scheduled_daily_quantity, 0)
+                                   as scheduled_daily_quantity,
+                               coalesce(execution_program.schedule_headroom_quantity, 0)
+                                   as schedule_headroom_quantity,
+                               execution_program.schedule_trade_date,
+                               execution_program.started_trade_date,
+                               execution_program.target_completion_date,
+                               execution_program.last_order_status
                           from stock_institution_symbol_mandate mandate
                           join stock_institution_portfolio portfolio
                             on portfolio.id = mandate.portfolio_id
@@ -329,6 +406,9 @@ public class InstitutionPortfolioQueryService {
                             on daily_budget.portfolio_id = portfolio.id
                            and daily_budget.symbol = mandate.symbol
                            and daily_budget.simulation_trade_date = :simulationTradeDate
+                          left join stock_institution_execution_program execution_program
+                            on execution_program.portfolio_id = portfolio.id
+                           and execution_program.symbol = mandate.symbol
                          order by portfolio.display_name asc, portfolio.id asc, mandate.symbol asc
                         """
                 )
@@ -444,6 +524,8 @@ public class InstitutionPortfolioQueryService {
                 decimal(root, "dailyTurnoverLimitRate"),
                 decimal(root, "maxDecisionTurnoverRate"),
                 integer(root, "decisionIntervalMinutes"),
+                integerOrDefault(root, "buildHorizonDays", 20),
+                decimalOrDefault(root, "buildParticipationRate", new BigDecimal("0.080000")),
                 mandates,
                 row.changeReason(),
                 row.changedBy(),
@@ -501,6 +583,24 @@ public class InstitutionPortfolioQueryService {
         return value.intValue();
     }
 
+    private int integerOrDefault(JsonNode root, String fieldName, int defaultValue) {
+        JsonNode value = root.get(fieldName);
+        return value == null || value.isNull()
+                ? defaultValue
+                : integer(root, fieldName);
+    }
+
+    private BigDecimal decimalOrDefault(
+            JsonNode root,
+            String fieldName,
+            BigDecimal defaultValue
+    ) {
+        JsonNode value = root.get(fieldName);
+        return value == null || value.isNull()
+                ? defaultValue
+                : decimal(root, fieldName);
+    }
+
     private PortfolioHeader mapHeader(ResultSet rs) throws SQLException {
         return new PortfolioHeader(
                 rs.getLong("portfolio_id"),
@@ -532,6 +632,8 @@ public class InstitutionPortfolioQueryService {
                 rs.getBigDecimal("daily_turnover_limit_rate"),
                 rs.getBigDecimal("max_decision_turnover_rate"),
                 rs.getInt("decision_interval_minutes"),
+                rs.getInt("build_horizon_days"),
+                rs.getBigDecimal("build_participation_rate"),
                 rs.getObject("next_decision_at", LocalDateTime.class),
                 nullableLong(rs, "latest_decision_run_id"),
                 rs.getObject("latest_decision_slot", LocalDateTime.class),
@@ -545,6 +647,8 @@ public class InstitutionPortfolioQueryService {
                 zero(rs.getBigDecimal("daily_planned_sell_amount")),
                 zero(rs.getBigDecimal("daily_submitted_buy_amount")),
                 zero(rs.getBigDecimal("daily_submitted_sell_amount")),
+                zero(rs.getBigDecimal("daily_executed_buy_amount")),
+                zero(rs.getBigDecimal("daily_executed_sell_amount")),
                 rs.getLong("institutional_open_order_count"),
                 rs.getInt("completed_decision_trading_days"),
                 rs.getInt("recent_decision_failure_count")
@@ -615,7 +719,31 @@ public class InstitutionPortfolioQueryService {
                         rs.getBigDecimal("submitted_price"),
                         rs.getLong("submitted_quantity"),
                         rs.getString("submission_reason"),
-                        rs.getObject("submitted_at", LocalDateTime.class)
+                        rs.getObject("submitted_at", LocalDateTime.class),
+                        rs.getString("execution_program_side"),
+                        rs.getString("execution_program_status"),
+                        rs.getLong("execution_program_generation"),
+                        rs.getLong("execution_program_target_quantity"),
+                        rs.getLong("execution_program_remaining_quantity"),
+                        rs.getLong("execution_program_committed_quantity"),
+                        zero(rs.getBigDecimal("execution_program_target_amount")),
+                        zero(rs.getBigDecimal("execution_program_residual_target_amount")),
+                        rs.getLong("execution_program_cumulative_filled_quantity"),
+                        zero(rs.getBigDecimal("execution_program_cumulative_filled_amount")),
+                        zero(rs.getBigDecimal("execution_program_arrival_price")),
+                        zero(rs.getBigDecimal("execution_program_average_filled_price")),
+                        zero(rs.getBigDecimal("execution_program_completion_rate")),
+                        zero(rs.getBigDecimal("execution_program_slippage_rate")),
+                        zero(rs.getBigDecimal("execution_urgency_rate")),
+                        zero(rs.getBigDecimal("effective_participation_rate")),
+                        rs.getLong("intraday_market_volume"),
+                        rs.getLong("pov_headroom_quantity"),
+                        rs.getLong("scheduled_daily_quantity"),
+                        rs.getLong("schedule_headroom_quantity"),
+                        rs.getObject("schedule_trade_date", LocalDate.class),
+                        rs.getObject("started_trade_date", LocalDate.class),
+                        rs.getObject("target_completion_date", LocalDate.class),
+                        rs.getString("last_order_status")
                 )
         );
     }
@@ -668,6 +796,8 @@ public class InstitutionPortfolioQueryService {
             BigDecimal dailyTurnoverLimitRate,
             BigDecimal maxDecisionTurnoverRate,
             int decisionIntervalMinutes,
+            int buildHorizonDays,
+            BigDecimal buildParticipationRate,
             LocalDateTime nextDecisionAt,
             Long latestDecisionRunId,
             LocalDateTime latestDecisionSlot,
@@ -681,6 +811,8 @@ public class InstitutionPortfolioQueryService {
             BigDecimal dailyPlannedSellAmount,
             BigDecimal dailySubmittedBuyAmount,
             BigDecimal dailySubmittedSellAmount,
+            BigDecimal dailyExecutedBuyAmount,
+            BigDecimal dailyExecutedSellAmount,
             long institutionalOpenOrderCount,
             int completedDecisionTradingDays,
             int recentDecisionFailureCount
@@ -727,6 +859,8 @@ public class InstitutionPortfolioQueryService {
                     dailyTurnoverLimitRate,
                     maxDecisionTurnoverRate,
                     decisionIntervalMinutes,
+                    buildHorizonDays,
+                    buildParticipationRate,
                     nextDecisionAt,
                     latestDecisionRunId,
                     latestDecisionSlot,
@@ -741,6 +875,8 @@ public class InstitutionPortfolioQueryService {
                     dailyPlannedSellAmount,
                     dailySubmittedBuyAmount,
                     dailySubmittedSellAmount,
+                    dailyExecutedBuyAmount,
+                    dailyExecutedSellAmount,
                     institutionalOpenOrderCount,
                     completedDecisionTradingDays,
                     recentDecisionFailureCount,

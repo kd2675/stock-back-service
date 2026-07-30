@@ -41,6 +41,8 @@ public record InstitutionPortfolioRecommendationResponse(
             BigDecimal dailyTurnoverLimitRate,
             BigDecimal maxDecisionTurnoverRate,
             int decisionIntervalMinutes,
+            int buildHorizonDays,
+            BigDecimal buildParticipationRate,
             BigDecimal pricePressureSensitivity,
             BigDecimal momentumSensitivity,
             BigDecimal valueSensitivity,

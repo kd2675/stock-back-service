@@ -114,7 +114,8 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "asset_preference_sensitivity", "volatility_sensitivity",
                     "entry_threshold_rate", "exit_threshold_rate",
                     "daily_turnover_limit_rate", "max_decision_turnover_rate",
-                    "decision_interval_minutes", "policy_version", "created_at", "updated_at"
+                    "decision_interval_minutes", "build_horizon_days",
+                    "build_participation_rate", "policy_version", "created_at", "updated_at"
             )),
             Map.entry("stock_institution_symbol_mandate", Set.of(
                     "portfolio_id", "symbol", "base_symbol_weight",
@@ -144,7 +145,14 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "projected_allocation_rate", "base_allocation_rate",
                     "target_stock_allocation_rate", "target_allocation_rate",
                     "target_amount", "raw_trade_amount", "gated_trade_amount",
-                    "gated_quantity", "action", "decision_reason", "gate_reason",
+                    "gated_quantity", "target_quantity", "execution_program_generation",
+                    "program_remaining_quantity",
+                    "program_committed_quantity", "residual_target_amount",
+                    "execution_urgency_rate", "effective_participation_rate",
+                    "intraday_market_volume", "pov_headroom_quantity",
+                    "scheduled_daily_quantity", "schedule_headroom_quantity",
+                    "execution_program_status",
+                    "action", "decision_reason", "gate_reason",
                     "reference_daily_volume", "remaining_daily_quantity_budget",
                     "remaining_daily_notional_budget", "created_at"
             )),
@@ -160,8 +168,22 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "decision_run_id", "symbol", "portfolio_id", "participant_id",
                     "account_id", "side", "requested_quantity", "planned_amount",
                     "reference_daily_volume",
-                    "execution_aggression_pressure", "policy_version", "status",
+                    "execution_aggression_pressure", "execution_urgency_rate",
+                    "policy_version", "status",
                     "attempt_count", "submitted_quantity", "created_at", "updated_at"
+            )),
+            Map.entry("stock_institution_execution_program", Set.of(
+                    "portfolio_id", "symbol", "policy_version", "program_generation",
+                    "side", "status",
+                    "arrival_price",
+                    "target_quantity", "remaining_quantity", "committed_quantity",
+                    "target_amount", "residual_target_amount",
+                    "cumulative_filled_quantity", "cumulative_filled_amount",
+                    "urgency_rate",
+                    "effective_participation_rate", "intraday_market_volume",
+                    "pov_headroom_quantity", "scheduled_daily_quantity",
+                    "schedule_headroom_quantity", "schedule_trade_date",
+                    "version", "created_at", "updated_at"
             )),
             Map.entry("stock_liquidity_mandate", Set.of(
                     "participant_id", "account_id", "symbol", "mandate_code",
@@ -312,6 +334,9 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_institution_portfolio_threshold", Set.of(
                     "exit_threshold_rate", "entry_threshold_rate"
             )),
+            Map.entry("chk_stock_institution_portfolio_build", Set.of(
+                    "build_horizon_days", "build_participation_rate"
+            )),
             Map.entry("chk_stock_institution_mandate_sensitivity", Set.of(
                     "price_pressure_sensitivity", "momentum_sensitivity",
                     "value_sensitivity", "report_sensitivity"
@@ -323,6 +348,17 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_institution_decision_item_action", Set.of(
                     "buy", "sell", "hold"
             )),
+            Map.entry("chk_stock_institution_decision_item_program_status", Set.of(
+                    "active", "waiting_minimum_lot", "completed"
+            )),
+            Map.entry("chk_stock_institution_decision_item_trade", Set.of(
+                    "target_quantity", "execution_program_generation",
+                    "program_remaining_quantity",
+                    "program_committed_quantity", "residual_target_amount",
+                    "execution_urgency_rate", "effective_participation_rate",
+                    "intraday_market_volume", "pov_headroom_quantity",
+                    "scheduled_daily_quantity", "schedule_headroom_quantity"
+            )),
             Map.entry("chk_stock_institution_daily_budget_usage", Set.of(
                     "planned_buy_quantity", "planned_sell_quantity",
                     "gross_quantity_limit", "gross_notional_limit"
@@ -332,6 +368,26 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             )),
             Map.entry("chk_stock_institution_order_intent_submission", Set.of(
                     "submitted_order_id", "submitted_price", "submitted_quantity", "submitted_at"
+            )),
+            Map.entry("chk_stock_institution_order_intent_pressure", Set.of(
+                    "execution_aggression_pressure", "execution_urgency_rate",
+                    "execution_program_generation"
+            )),
+            Map.entry("chk_stock_institution_execution_program_status", Set.of(
+                    "active", "waiting_minimum_lot", "completed", "cancelled"
+            )),
+            Map.entry("chk_stock_institution_execution_program_quantity", Set.of(
+                    "target_quantity", "remaining_quantity", "committed_quantity",
+                    "cumulative_filled_quantity"
+            )),
+            Map.entry("chk_stock_institution_execution_program_amount", Set.of(
+                    "arrival_price", "target_amount", "residual_target_amount",
+                    "cumulative_filled_amount"
+            )),
+            Map.entry("chk_stock_institution_execution_program_rate", Set.of(
+                    "urgency_rate", "effective_participation_rate",
+                    "intraday_market_volume", "pov_headroom_quantity",
+                    "scheduled_daily_quantity", "schedule_headroom_quantity"
             )),
             Map.entry("chk_stock_liquidity_mandate_mode", Set.of("live")),
             Map.entry("chk_stock_liquidity_mandate_status", Set.of(
@@ -578,6 +634,10 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "uk_stock_institution_order_intent_order",
                     "idx_stock_institution_order_intent_pending",
                     "idx_stock_institution_order_intent_portfolio"
+            )),
+            Map.entry("stock_institution_execution_program", Set.of(
+                    "idx_stock_institution_execution_program_status",
+                    "idx_stock_institution_execution_program_order"
             )),
             Map.entry("stock_liquidity_mandate", Set.of(
                     "uk_stock_liquidity_mandate_code",
@@ -959,7 +1019,8 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "asset_preference_sensitivity", "volatility_sensitivity",
                 "entry_threshold_rate", "exit_threshold_rate",
                 "daily_turnover_limit_rate", "max_decision_turnover_rate",
-                "decision_interval_minutes", "next_decision_at", "policy_version",
+                "decision_interval_minutes", "build_horizon_days",
+                "build_participation_rate", "next_decision_at", "policy_version",
                 "created_at", "updated_at"
         ));
         requirements.put("stock_institution_symbol_mandate", Set.of(
@@ -990,7 +1051,16 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "projected_allocation_rate", "base_allocation_rate",
                 "target_stock_allocation_rate", "target_allocation_rate",
                 "target_amount", "raw_trade_amount", "gated_trade_amount",
-                "gated_quantity", "action", "decision_reason", "gate_reason",
+                "gated_quantity", "target_quantity", "execution_program_generation",
+                "program_remaining_quantity",
+                "program_committed_quantity", "residual_target_amount",
+                "execution_urgency_rate", "effective_participation_rate",
+                "intraday_market_volume", "pov_headroom_quantity",
+                "scheduled_daily_quantity", "schedule_headroom_quantity",
+                "program_schedule_trade_date",
+                "execution_program_status", "program_started_trade_date",
+                "program_target_completion_date",
+                "action", "decision_reason", "gate_reason",
                 "reference_daily_volume", "remaining_daily_quantity_budget",
                 "remaining_daily_notional_budget", "created_at"
         ));
@@ -1006,9 +1076,24 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "decision_run_id", "symbol", "portfolio_id", "participant_id",
                 "account_id", "side", "requested_quantity", "planned_amount",
                 "reference_daily_volume",
-                "execution_aggression_pressure", "policy_version", "status",
+                "execution_aggression_pressure", "execution_urgency_rate",
+                "policy_version", "execution_program_generation", "status",
                 "attempt_count", "submitted_order_id", "submitted_price", "submitted_quantity",
                 "submission_reason", "created_at", "updated_at", "submitted_at"
+        ));
+        requirements.put("stock_institution_execution_program", Set.of(
+                "portfolio_id", "symbol", "policy_version", "program_generation",
+                "side", "status",
+                "arrival_price",
+                "target_quantity", "remaining_quantity", "committed_quantity",
+                "target_amount", "residual_target_amount",
+                "cumulative_filled_quantity", "cumulative_filled_amount",
+                "started_trade_date", "target_completion_date", "urgency_rate",
+                "effective_participation_rate", "intraday_market_volume",
+                "pov_headroom_quantity", "scheduled_daily_quantity",
+                "schedule_headroom_quantity", "schedule_trade_date",
+                "last_decision_run_id", "last_order_id",
+                "last_order_status", "completed_at", "version", "created_at", "updated_at"
         ));
         requirements.put("stock_liquidity_mandate", Set.of(
                 "id", "participant_id", "account_id", "symbol", "mandate_code",

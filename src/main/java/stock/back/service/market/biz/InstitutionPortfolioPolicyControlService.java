@@ -276,6 +276,20 @@ public class InstitutionPortfolioPolicyControlService {
                     "Institution decision interval must be between 5 and 1440 minutes"
             );
         }
+        int buildHorizonDays = request.buildHorizonDays() == null
+                ? 0
+                : request.buildHorizonDays();
+        if (buildHorizonDays < 1 || buildHorizonDays > 60) {
+            throw StockException.badRequest(
+                    "Institution build horizon must be between 1 and 60 days"
+            );
+        }
+        BigDecimal buildParticipationRate = requiredDecimal(
+                request.buildParticipationRate(),
+                "Institution build participation",
+                new BigDecimal("0.000001"),
+                MAX_DAILY_PARTICIPATION_RATE
+        );
 
         List<InstitutionSymbolPolicyUpdateRequest> requestedMandates = request.mandates();
         if (requestedMandates.isEmpty() || requestedMandates.size() > MAX_MANDATE_COUNT) {
@@ -329,6 +343,8 @@ public class InstitutionPortfolioPolicyControlService {
                 dailyTurnoverLimitRate,
                 maxDecisionTurnoverRate,
                 decisionIntervalMinutes,
+                buildHorizonDays,
+                buildParticipationRate,
                 List.copyOf(mandates)
         );
     }
@@ -440,6 +456,8 @@ public class InstitutionPortfolioPolicyControlService {
         config.put("dailyTurnoverLimitRate", policy.dailyTurnoverLimitRate());
         config.put("maxDecisionTurnoverRate", policy.maxDecisionTurnoverRate());
         config.put("decisionIntervalMinutes", policy.decisionIntervalMinutes());
+        config.put("buildHorizonDays", policy.buildHorizonDays());
+        config.put("buildParticipationRate", policy.buildParticipationRate());
         config.put("mandates", policy.mandates().stream().map(mandate -> {
             Map<String, Object> value = new LinkedHashMap<>();
             value.put("symbol", mandate.symbol());
@@ -640,6 +658,8 @@ public class InstitutionPortfolioPolicyControlService {
             BigDecimal dailyTurnoverLimitRate,
             BigDecimal maxDecisionTurnoverRate,
             int decisionIntervalMinutes,
+            int buildHorizonDays,
+            BigDecimal buildParticipationRate,
             List<SymbolPolicyValues> mandates
     ) {
     }

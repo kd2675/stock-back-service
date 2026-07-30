@@ -254,6 +254,60 @@ class InstitutionPortfolioProvisionServiceTest {
     }
 
     @Test
+    void getPortfolio_executionProgram_reportsProgressAveragePriceAndSlippage() {
+        long portfolioId = createDefaultPortfolio();
+        InstitutionPortfolioResponse created = queryService.getPortfolio(portfolioId);
+        String symbol = created.mandates().getFirst().symbol();
+        jdbcTemplate.update(
+                """
+                insert into stock_institution_execution_program(
+                    portfolio_id, symbol, policy_version, program_generation,
+                    side, status, arrival_price,
+                    target_quantity, remaining_quantity, committed_quantity,
+                    target_amount, residual_target_amount,
+                    cumulative_filled_quantity, cumulative_filled_amount,
+                    started_trade_date, target_completion_date,
+                    urgency_rate, effective_participation_rate,
+                    intraday_market_volume, pov_headroom_quantity,
+                    scheduled_daily_quantity, schedule_headroom_quantity,
+                    schedule_trade_date,
+                    last_decision_run_id, last_order_id, last_order_status,
+                    completed_at, version, created_at, updated_at
+                ) values (
+                    ?, ?, 1, 3, 'BUY', 'ACTIVE', 100.00,
+                    100, 75, 0, 10000.00, 0.00,
+                    25, 2525.00, ?, ?,
+                    0.400000, 0.080000, 1000, 55, 10, 4, ?,
+                    null, null, 'COMPLETED', null, 1, ?, ?
+                )
+                """,
+                portfolioId,
+                symbol,
+                BUSINESS_DATE.minusDays(2),
+                BUSINESS_DATE.plusDays(17),
+                BUSINESS_DATE,
+                NOW,
+                NOW
+        );
+
+        InstitutionSymbolMandateResponse mandate = queryService.getPortfolio(portfolioId)
+                .mandates()
+                .getFirst();
+
+        assertThat(mandate.executionProgramArrivalPrice()).isEqualByComparingTo("100.00");
+        assertThat(mandate.executionProgramAverageFilledPrice())
+                .isEqualByComparingTo("101.00");
+        assertThat(mandate.executionProgramCompletionRate())
+                .isEqualByComparingTo("0.25");
+        assertThat(mandate.executionProgramSlippageRate())
+                .isEqualByComparingTo("0.01");
+        assertThat(mandate.executionProgramGeneration()).isEqualTo(3L);
+        assertThat(mandate.scheduledDailyQuantity()).isEqualTo(10L);
+        assertThat(mandate.scheduleHeadroomQuantity()).isEqualTo(4L);
+        assertThat(mandate.programScheduleTradeDate()).isEqualTo(BUSINESS_DATE);
+    }
+
+    @Test
     void createPortfolio_omittedAum_usesStyleRecommendationForSelectedSymbols() {
         transactionTemplate.executeWithoutResult(status ->
                 provisionService.createPortfolio(

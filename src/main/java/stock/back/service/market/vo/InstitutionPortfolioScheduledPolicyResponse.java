@@ -21,6 +21,8 @@ public record InstitutionPortfolioScheduledPolicyResponse(
         BigDecimal dailyTurnoverLimitRate,
         BigDecimal maxDecisionTurnoverRate,
         int decisionIntervalMinutes,
+        int buildHorizonDays,
+        BigDecimal buildParticipationRate,
         List<InstitutionSymbolPolicyResponse> mandates,
         String changeReason,
         String changedBy,
