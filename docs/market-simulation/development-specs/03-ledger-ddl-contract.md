@@ -34,6 +34,7 @@ stock 원장은 주문, 체결, 계좌, 보유, 가격, 주문장 종목, 시장
 - `stock-back-service/src/main/resources/db/ddl/stock_capital_increase_contract_hardening_alter.sql`
 - `stock-back-service/src/main/resources/db/ddl/stock_capital_increase_lifecycle_hardening_alter.sql`
 - `stock-back-service/src/main/resources/db/ddl/stock_schema_contract_alignment_alter.sql`
+- `stock-back-service/src/main/resources/db/ddl/stock_auto_participant_check_contract_alignment_alter.sql`
 - `stock-back-service/src/main/resources/db/ddl/stock_price_tick_latest_lookup_alter.sql`
 - `stock-back-service/src/main/resources/db/ddl/stock_activity_latest_lookup_alter.sql`
 - `stock-back-service/src/main/resources/db/ddl/stock_auto_market_pressure_distribution_alter.sql`
@@ -63,6 +64,7 @@ stock 원장은 주문, 체결, 계좌, 보유, 가격, 주문장 종목, 시장
 - 모의시장 수급 분류는 일반·자동·기관·유동성 공급·발행 인수·시스템 보관 계정 역할을 사용한다. 실제시장형 개인·외국인·기관·기타법인 분류를 계좌나 체결 요약에 저장하지 않는다.
 - `portfolio_snapshot`의 `holding_quantity`, `reserved_sell_quantity`, `holding_position_count`는 세 컬럼이 모두 NULL이거나 모두 0 이상이어야 하고, 예약 매도수량은 총 보유수량을 초과할 수 없다. 기존 row를 0으로 backfill하지 않아 “과거 기록 없음”과 실제 0주를 구분한다.
 - 기존 DB와 canonical DDL의 기본값·CHECK 표현 차이는 `stock_schema_contract_alignment_alter.sql`로 정렬한다. 이 alter는 스냅샷 음수 값, 잘못된 레짐 값, 발행 필수값 누락이 있으면 `stock_migration_required_schema_contract_alignment` marker로 중단한다.
+- 자동참여자 V3 적용 DB에서 `stock_order`의 정책 버전·행동 이벤트 순번 CHECK가 없거나 행동 상태 수치 CHECK가 `chk_stock_auto_behavior_values` 하나로 합쳐져 있으면 `stock_auto_participant_check_contract_alignment_alter.sql`로 canonical 계약에 맞춘다. 이 alter는 기존 위반값이 있으면 변경 전에 중단하고, 두 테이블의 CHECK를 각각 단일 원자적 ALTER로 정렬하며, 15초 안에 metadata lock을 얻지 못하면 실패한다.
 - `stock_price_tick`의 시점별 최신가 조회는 전체 이력 윈도우 정렬 대신 `(symbol, price_time, id)` 인덱스 역방향 탐색을 사용한다.
 - 자동 참여자 계좌별 최신 주문·체결은 전체 계좌 이력을 `GROUP BY MAX`로 훑지 않고 `(account_id, market_type, created_at)`, `(account_id, source, executed_at)` 인덱스의 계좌별 최신 1건 탐색을 사용한다.
 - 주문장 캔들은 `ROW_NUMBER` 전체 정렬 대신 `(source, symbol, side, executed_at, id)` 범위 집계와 버킷별 시가·종가 인덱스 탐색을 분리한다.
@@ -89,6 +91,7 @@ stock 원장은 주문, 체결, 계좌, 보유, 가격, 주문장 종목, 시장
 - legacy 자동시장 스키마에 `stock_auto_market_config.intensity`와 방향/강도 기반 레짐 컬럼이 남아 있으면 `stock_order_book_daily_snapshot_alter.sql` -> `stock_order_book_daily_regime_alter.sql` -> `stock_schema_contract_alignment_alter.sql` -> `stock_auto_market_pressure_distribution_alter.sql` 순서로 한 번만 적용한다. schema alignment는 legacy 레짐 컬럼을 검사하므로 압력 분포 alter 뒤에 실행하지 않으며, 압력 컬럼이 이미 존재하는 DB에는 압력 분포 alter를 재적용하지 않는다.
 - 압력 분포 alter는 세 대상 테이블의 legacy 컬럼과 CHECK가 모두 존재하고 새 압력 컬럼은 아직 없는지 첫 변경 전에 검사한다. 조건이 맞지 않으면 `stock_migration_required_auto_market_pressure_distribution_schema` 오류로 중단하므로, 부분 적용 여부와 현재 스키마를 확인한 뒤 수동 정리한다.
 - 기존 `stock_order_book_daily_snapshot_alter.sql`, `stock_order_book_daily_regime_alter.sql`을 적용했고 아직 legacy 레짐 컬럼을 사용하는 DB는 `stock_schema_contract_alignment_alter.sql`을 추가 적용한다.
+- 자동참여자 V3 원장과 행동 상태 테이블은 백엔드·배치 쓰기가 없는 유지보수 구간에 `stock_auto_participant_check_contract_alignment_alter.sql`을 적용한다. 적용 후 주문 CHECK 2개와 행동 수치 CHECK 7개가 존재하고 `chk_stock_auto_behavior_values`가 제거됐는지 확인한다. 기존 위반 데이터가 있으면 `stock_migration_required_auto_participant_check_contract_alignment` marker로 중단되며 데이터를 임의 보정하지 않는다.
 - 기존 `stock_price_tick`에 `(symbol, price_time)` 인덱스만 있는 DB는 `stock_price_tick_latest_lookup_alter.sql`을 적용한다.
 - 기존 주문·체결 원장에 계좌별 최신 활동 및 캔들 전용 인덱스가 없으면 `stock_activity_latest_lookup_alter.sql`을 적용한다.
 - 기존 `stock_order_book_daily_snapshot`이 BUY·SELL 양쪽 행을 합산한 체결수·거래량·거래대금을 보유하면 `stock_market_turnover_normalization_alter.sql`을 적용한다. 이미 정규화된 스냅샷에는 재적용되지 않는다.

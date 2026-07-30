@@ -58,7 +58,8 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             "chk_stock_auto_participant_behavior_evaluation",
             "chk_stock_auto_participant_behavior_rollout_pair",
             "chk_stock_auto_participant_funding_shadow",
-            "chk_stock_auto_participant_behavior_model"
+            "chk_stock_auto_participant_behavior_model",
+            "chk_stock_auto_behavior_values"
     );
     private static final Map<String, Set<String>> FORBIDDEN_CHECK_TOKENS = Map.ofEntries(
             Map.entry("chk_stock_institution_portfolio_mode", Set.of("shadow", "pilot")),
@@ -292,6 +293,17 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_auto_profile_pricing_mode", Set.of("directional", "passive_post_only")),
             Map.entry("chk_stock_auto_profile_exit_mode", Set.of("signal_driven", "take_profit_first", "hold_losses")),
             Map.entry("chk_stock_auto_profile_inventory_mode", Set.of("signal_driven")),
+            Map.entry("chk_stock_auto_behavior_policy_version", Set.of("policy_version")),
+            Map.entry("chk_stock_auto_behavior_config_version", Set.of("participant_config_version")),
+            Map.entry("chk_stock_auto_behavior_event_sequence", Set.of("event_sequence")),
+            Map.entry("chk_stock_auto_behavior_fatigue", Set.of("fatigue_score")),
+            Map.entry("chk_stock_auto_behavior_submission", Set.of(
+                    "submitted_order_count", "submitted_notional"
+            )),
+            Map.entry("chk_stock_auto_behavior_observed", Set.of(
+                    "observed_execution_count", "observed_execution_notional", "observed_cancel_count"
+            )),
+            Map.entry("chk_stock_auto_behavior_optimistic_version", Set.of("optimistic_version")),
             Map.entry("chk_stock_order_funding_budget_type", Set.of("payday", "dividend")),
             Map.entry("chk_stock_order_cancel_reason", Set.of(
                     "ttl_expired", "reprice", "admin_cancelled",
@@ -299,6 +311,8 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "risk_reduction", "role_suspended", "post_only_would_take"
             )),
             Map.entry("chk_stock_order_auto_behavior_model", Set.of("v3")),
+            Map.entry("chk_stock_order_auto_policy_version", Set.of("auto_policy_version")),
+            Map.entry("chk_stock_order_auto_event_sequence", Set.of("auto_behavior_event_sequence")),
             Map.entry("chk_stock_order_auto_profile_type", AUTO_PARTICIPANT_PROFILE_CHECK_TOKENS),
             Map.entry("chk_stock_order_strategy_origin_type", Set.of(
                     "institutional_investor", "liquidity_provider", "issue_underwriter"

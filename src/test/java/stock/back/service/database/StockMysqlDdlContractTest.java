@@ -1903,6 +1903,49 @@ class StockMysqlDdlContractTest {
     }
 
     @Test
+    void autoParticipantCheckContractAlignmentAlterDdl_isGuardedAndMatchesBatchCopy() throws IOException {
+        String backDdl = Files.readString(
+                Path.of(
+                        "src/main/resources/db/ddl/"
+                                + "stock_auto_participant_check_contract_alignment_alter.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+        String batchDdl = Files.readString(
+                Path.of(
+                        "../stock-batch-service/src/main/resources/db/ddl/"
+                                + "stock_auto_participant_check_contract_alignment_alter.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+
+        assertThat(firstExecutableSqlLine(backDdl)).isEqualTo("USE STOCK_SERVICE;");
+        assertThat(backDdl).isEqualTo(batchDdl);
+        assertThat(backDdl).contains(
+                "SET SESSION lock_wait_timeout = 15",
+                "information_schema.check_constraints",
+                "stock_migration_required_auto_participant_check_contract_alignment",
+                "stock_migration_required_auto_participant_check_contract_alignment_postcondition",
+                "chk_stock_order_auto_policy_version",
+                "chk_stock_order_auto_event_sequence",
+                "chk_stock_auto_behavior_policy_version",
+                "chk_stock_auto_behavior_config_version",
+                "chk_stock_auto_behavior_event_sequence",
+                "chk_stock_auto_behavior_fatigue",
+                "chk_stock_auto_behavior_submission",
+                "chk_stock_auto_behavior_observed",
+                "chk_stock_auto_behavior_optimistic_version",
+                "chk_stock_auto_behavior_values"
+        ).doesNotContain(
+                "UPDATE stock_order",
+                "DELETE FROM",
+                "DROP TABLE",
+                "DROP COLUMN",
+                "SIGNAL SQLSTATE"
+        );
+    }
+
+    @Test
     void autoMarketPressureDistributionAlterDdl_isGuardedAndMatchesBatchCopyAndNewContract() throws IOException {
         String backDdl = Files.readString(
                 Path.of("src/main/resources/db/ddl/stock_auto_market_pressure_distribution_alter.sql"),

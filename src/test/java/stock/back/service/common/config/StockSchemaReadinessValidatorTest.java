@@ -226,6 +226,76 @@ class StockSchemaReadinessValidatorTest {
     }
 
     @Test
+    void run_missingAutoParticipantCheckContract_failsBeforeApiAcceptsRequests() {
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+                "jdbc:h2:mem:back_schema_readiness_missing_auto_checks;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=false",
+                "sa",
+                ""
+        );
+        dataSource.setDriverClassName("org.h2.Driver");
+        new ResourceDatabasePopulator(new FileSystemResource(batchH2Ddl())).execute(dataSource);
+        JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
+        jdbcTemplate.execute(
+                "alter table stock_order drop constraint chk_stock_order_auto_policy_version"
+        );
+        jdbcTemplate.execute(
+                "alter table stock_auto_participant_daily_behavior_state "
+                        + "drop constraint chk_stock_auto_behavior_optimistic_version"
+        );
+        @SuppressWarnings("unchecked")
+        ObjectProvider<BuildProperties> buildPropertiesProvider = mock(ObjectProvider.class);
+        StockSchemaReadinessValidator validator = new StockSchemaReadinessValidator(
+                dataSource,
+                buildPropertiesProvider,
+                "2026-07-27-auto-participant-v3-probabilistic"
+        );
+
+        assertThatThrownBy(() -> validator.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("chk_stock_order_auto_policy_version CHECK constraint")
+                .hasMessageContaining("chk_stock_auto_behavior_optimistic_version CHECK constraint");
+    }
+
+    @Test
+    void run_combinedAutoBehaviorCheck_failsBeforeApiAcceptsRequests() {
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+                "jdbc:h2:mem:back_schema_readiness_combined_auto_check;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=false",
+                "sa",
+                ""
+        );
+        dataSource.setDriverClassName("org.h2.Driver");
+        new ResourceDatabasePopulator(new FileSystemResource(batchH2Ddl())).execute(dataSource);
+        new JdbcTemplate(dataSource).execute(
+                """
+                alter table stock_auto_participant_daily_behavior_state
+                  add constraint chk_stock_auto_behavior_values check (
+                    policy_version > 0
+                    and participant_config_version > 0
+                    and event_sequence >= 0
+                    and fatigue_score >= 0
+                    and submitted_order_count >= 0
+                    and submitted_notional >= 0
+                    and observed_execution_count >= 0
+                    and observed_execution_notional >= 0
+                    and observed_cancel_count >= 0
+                    and optimistic_version >= 0
+                  )
+                """
+        );
+        @SuppressWarnings("unchecked")
+        ObjectProvider<BuildProperties> buildPropertiesProvider = mock(ObjectProvider.class);
+        StockSchemaReadinessValidator validator = new StockSchemaReadinessValidator(
+                dataSource,
+                buildPropertiesProvider,
+                "2026-07-27-auto-participant-v3-probabilistic"
+        );
+
+        assertThatThrownBy(() -> validator.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("chk_stock_auto_behavior_values legacy CHECK removal");
+    }
+
+    @Test
     void run_legacyShadowSchema_failsBeforeApiAcceptsRequests() {
         DriverManagerDataSource dataSource = new DriverManagerDataSource(
                 "jdbc:h2:mem:back_schema_readiness_legacy_shadow;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=false",
