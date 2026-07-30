@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,10 +17,10 @@ import org.springframework.stereotype.Component;
 /**
  * Resolves a risk reference volume from completed market history.
  *
- * <p>The reference is an exposure denominator, not a volume target. A fixed
- * float percentage materially understates capacity when the simulated market
- * turns over faster than a conventional cash market, so completed 20-day ADV
- * is preferred and a float-based value is used only before history exists.</p>
+ * <p>The reference is an exposure denominator, not a volume target. Runtime
+ * roles consume a stage-frozen approved snapshot. Provisioning paths reuse the
+ * latest approved snapshot and only calculate a robust median fallback before
+ * the first snapshot exists.</p>
  */
 @Component
 public class MarketReferenceVolumeResolver {
@@ -58,22 +59,34 @@ public class MarketReferenceVolumeResolver {
             }
         });
 
-        Map<String, List<Long>> completedDailyVolumes = completedDailyVolumes(
+        Map<String, StoredResolution> approvedSnapshots = latestApprovedSnapshots(
                 tradableSharesBySymbol.keySet()
         );
+        Set<String> unresolvedSymbols = tradableSharesBySymbol.keySet().stream()
+                .filter(symbol -> !approvedSnapshots.containsKey(symbol))
+                .collect(Collectors.toSet());
+        Map<String, List<Long>> completedDailyVolumes = unresolvedSymbols.isEmpty()
+                ? Map.of()
+                : completedDailyVolumes(unresolvedSymbols);
         Map<String, Resolution> resolutions = new LinkedHashMap<>();
         tradableSharesBySymbol.forEach((symbol, tradableShares) -> {
+            StoredResolution approved = approvedSnapshots.get(symbol);
+            if (approved != null) {
+                resolutions.put(
+                        symbol,
+                        new Resolution(
+                                approved.referenceDailyVolume(),
+                                rate(approved.referenceDailyVolume(), tradableShares),
+                                approved.completedHistoryDays(),
+                                approved.source()
+                        )
+                );
+                return;
+            }
             List<Long> history = completedDailyVolumes.getOrDefault(symbol, List.of());
             BigDecimal rawVolume = history.isEmpty()
                     ? BigDecimal.valueOf(tradableShares).multiply(FALLBACK_FLOAT_RATE)
-                    : history.stream()
-                            .map(BigDecimal::valueOf)
-                            .reduce(BigDecimal.ZERO, BigDecimal::add)
-                            .divide(
-                                    BigDecimal.valueOf(history.size()),
-                                    0,
-                                    RoundingMode.HALF_UP
-                            );
+                    : BigDecimal.valueOf(median(history));
             long minimum = scaledQuantity(tradableShares, MIN_FLOAT_RATE);
             long maximum = scaledQuantity(tradableShares, MAX_FLOAT_RATE);
             long resolved = Math.clamp(
@@ -81,25 +94,58 @@ public class MarketReferenceVolumeResolver {
                     minimum,
                     maximum
             );
-            BigDecimal rate = BigDecimal.valueOf(resolved)
-                    .divide(
-                            BigDecimal.valueOf(tradableShares),
-                            6,
-                            RoundingMode.HALF_UP
-                    );
             resolutions.put(
                     symbol,
                     new Resolution(
                             resolved,
-                            rate,
+                            rate(resolved, tradableShares),
                             history.size(),
                             history.isEmpty()
                                     ? "FLOAT_FALLBACK"
-                                    : "COMPLETED_20_DAY_ADV"
+                                    : "COMPLETED_20_DAY_MEDIAN"
                     )
             );
         });
         return Map.copyOf(resolutions);
+    }
+
+    private Map<String, StoredResolution> latestApprovedSnapshots(Set<String> symbols) {
+        List<StoredResolution> rows = jdbcClient.sql(
+                        """
+                        select ranked.symbol,
+                               ranked.reference_daily_volume,
+                               ranked.completed_history_days,
+                               ranked.source
+                          from (
+                                select snapshot.symbol,
+                                       snapshot.reference_daily_volume,
+                                       snapshot.completed_history_days,
+                                       snapshot.source,
+                                       row_number() over (
+                                           partition by snapshot.symbol
+                                           order by snapshot.simulation_trade_date desc
+                                       ) as symbol_rank
+                                  from stock_market_reference_volume_snapshot snapshot
+                                 where snapshot.symbol in (:symbols)
+                               ) ranked
+                         where ranked.symbol_rank = 1
+                        """
+                )
+                .param("symbols", symbols)
+                .query((rs, rowNum) -> new StoredResolution(
+                        rs.getString("symbol"),
+                        rs.getLong("reference_daily_volume"),
+                        rs.getInt("completed_history_days"),
+                        rs.getString("source")
+                ))
+                .list();
+        Map<String, StoredResolution> snapshots = new LinkedHashMap<>();
+        for (StoredResolution row : rows) {
+            if (row.referenceDailyVolume() > 0L) {
+                snapshots.putIfAbsent(row.symbol(), row);
+            }
+        }
+        return Map.copyOf(snapshots);
     }
 
     private Map<String, List<Long>> completedDailyVolumes(Set<String> symbols) {
@@ -164,6 +210,29 @@ public class MarketReferenceVolumeResolver {
         );
     }
 
+    private long median(List<Long> values) {
+        List<Long> sorted = values.stream()
+                .sorted(Comparator.naturalOrder())
+                .toList();
+        int middle = sorted.size() / 2;
+        if (sorted.size() % 2 == 1) {
+            return sorted.get(middle);
+        }
+        return BigDecimal.valueOf(sorted.get(middle - 1))
+                .add(BigDecimal.valueOf(sorted.get(middle)))
+                .divide(BigDecimal.valueOf(2L), 0, RoundingMode.HALF_UP)
+                .longValueExact();
+    }
+
+    private BigDecimal rate(long volume, long tradableShares) {
+        return BigDecimal.valueOf(volume)
+                .divide(
+                        BigDecimal.valueOf(tradableShares),
+                        6,
+                        RoundingMode.HALF_UP
+                );
+    }
+
     public record SymbolFloat(String symbol, long tradableShares) {
     }
 
@@ -178,6 +247,14 @@ public class MarketReferenceVolumeResolver {
     private record DailyVolume(
             String symbol,
             long volume
+    ) {
+    }
+
+    private record StoredResolution(
+            String symbol,
+            long referenceDailyVolume,
+            int completedHistoryDays,
+            String source
     ) {
     }
 }

@@ -106,6 +106,13 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "tradable_shares", "source", "completed_history_days",
                     "calculated_at", "created_at", "updated_at"
             )),
+            Map.entry("stock_market_reference_volume_quality_snapshot", Set.of(
+                    "simulation_trade_date", "symbol", "observed_daily_volume",
+                    "candidate_reference_daily_volume", "approved_reference_daily_volume",
+                    "model_version", "quality_status", "calibration_id", "rollout_stage",
+                    "completed_history_days", "excluded_history_days",
+                    "reference_frozen", "calculated_at", "created_at", "updated_at"
+            )),
             Map.entry("stock_institution_portfolio", Set.of(
                     "participant_id", "account_id", "portfolio_code", "display_name",
                     "investment_style", "execution_mode", "status",
@@ -446,8 +453,8 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "reference_daily_volume", "tradable_shares", "completed_history_days"
             )),
             Map.entry("chk_stock_market_reference_volume_source", Set.of(
-                    "float_fallback", "completed_20_day_adv",
-                    "on_demand_float_fallback"
+                    "float_fallback", "completed_20_day_median",
+                    "on_demand_float_fallback", "stage_frozen", "daily_rise_capped"
             )),
             Map.entry("chk_stock_liquidity_transition_stage", Set.of(
                     "pending_activation", "live_active", "suspended"
@@ -534,8 +541,8 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "risk_reduction", "role_suspended", "post_only_would_take"
             )),
             Map.entry("chk_stock_market_reference_volume_source", Set.of(
-                    "float_fallback", "completed_20_day_adv",
-                    "on_demand_float_fallback"
+                    "float_fallback", "completed_20_day_median",
+                    "on_demand_float_fallback", "stage_frozen", "daily_rise_capped"
             )),
             Map.entry("chk_stock_auto_share_return_receiver_role", Set.of(
                     "issue_underwriter", "system_custody"
@@ -573,6 +580,9 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             )),
             Map.entry("stock_market_reference_volume_snapshot", Set.of(
                     "idx_stock_market_reference_volume_symbol_date"
+            )),
+            Map.entry("stock_market_reference_volume_quality_snapshot", Set.of(
+                    "idx_stock_market_reference_quality_symbol_date"
             )),
             Map.entry("stock_market_participant", Set.of(
                     "uk_stock_market_participant_code",
@@ -987,6 +997,14 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "tradable_shares", "source", "completed_history_days",
                 "calculated_at", "created_at", "updated_at"
         ));
+        requirements.put("stock_market_reference_volume_quality_snapshot", Set.of(
+                "simulation_trade_date", "symbol", "observed_daily_volume",
+                "candidate_reference_daily_volume", "approved_reference_daily_volume",
+                "previous_approved_reference_daily_volume", "model_version",
+                "quality_status", "calibration_id", "rollout_stage",
+                "completed_history_days", "excluded_history_days",
+                "reference_frozen", "calculated_at", "created_at", "updated_at"
+        ));
         requirements.put("stock_auto_participant_policy_revision", Set.of(
                 "policy_version", "status", "effective_trade_date", "runtime_enabled",
                 "runtime_change_reason", "runtime_changed_by", "runtime_changed_at",
@@ -1002,6 +1020,12 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "observed_execution_notional", "observed_cancel_count", "last_attention_at",
                 "last_decision_at", "last_order_at", "last_result_reason", "last_hold_reason",
                 "optimistic_version", "created_at", "updated_at"
+        ));
+        requirements.put("stock_auto_participant_daily_outcome_summary", Set.of(
+                "simulation_trade_date", "account_id", "profile_type",
+                "outcome_type", "outcome_code", "decision_action",
+                "execution_objective", "event_count", "sample_symbol",
+                "sample_event_sequence", "sample_at", "created_at", "updated_at"
         ));
         requirements.put("stock_auto_participant_order_schedule", Set.of(
                 "account_id", "user_key", "profile_type", "behavior_model_version",

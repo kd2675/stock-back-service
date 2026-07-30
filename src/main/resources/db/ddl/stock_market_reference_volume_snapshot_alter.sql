@@ -22,8 +22,10 @@ CREATE TABLE IF NOT EXISTS stock_market_reference_volume_snapshot (
   CONSTRAINT chk_stock_market_reference_volume_source CHECK (
     CASE source
       WHEN 'FLOAT_FALLBACK' THEN 1
-      WHEN 'COMPLETED_20_DAY_ADV' THEN 1
+      WHEN 'COMPLETED_20_DAY_MEDIAN' THEN 1
       WHEN 'ON_DEMAND_FLOAT_FALLBACK' THEN 1
+      WHEN 'STAGE_FROZEN' THEN 1
+      WHEN 'DAILY_RISE_CAPPED' THEN 1
       ELSE 0
     END = 1
   )

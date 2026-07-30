@@ -320,6 +320,64 @@ class OrderBookInstrumentRoleSeparatedIntegrationTest {
     }
 
     @Test
+    void create_underwritingContractDistributesConfiguredPublicInventoryAcrossAutoProfiles() {
+        service.createOrderBookInstrument(defaultRequest());
+        persistPendingInstrumentRows();
+        seedAutoParticipants(30);
+
+        long contractId = underwritingProvisionService.createContract(
+                "NEW001",
+                new UnderwritingContractCreateRequest(
+                        "FIRM_COMMITMENT",
+                        "자동참여자 공모 배정 검증",
+                        new BigDecimal("0.100000")
+                ),
+                "admin"
+        );
+
+        assertThat(jdbcTemplate.queryForMap(
+                """
+                select external_allocation_quantity, underwritten_quantity
+                  from stock_underwriting_contract
+                 where id = ?
+                """,
+                contractId
+        )).containsEntry("external_allocation_quantity", 5_000L)
+                .containsEntry("underwritten_quantity", 45_000L);
+        Map<String, Object> publicAllocation = jdbcTemplate.queryForMap(
+                """
+                select count(*) as recipient_count,
+                       coalesce(sum(holding.quantity), 0) as allocated_quantity,
+                       min(holding.quantity) as minimum_quantity
+                  from stock_holding holding
+                  join stock_account account on account.id = holding.account_id
+                 where holding.symbol = 'NEW001'
+                   and account.participant_category = 'AUTO_PARTICIPANT'
+                """
+        );
+        assertThat(publicAllocation)
+                .containsEntry("recipient_count", 30L);
+        assertThat(((Number) publicAllocation.get("allocated_quantity")).longValue())
+                .isEqualTo(5_000L);
+        assertThat(((Number) publicAllocation.get("minimum_quantity")).longValue())
+                .isPositive();
+        assertThat(jdbcTemplate.queryForObject(
+                """
+                select count(*)
+                  from stock_security_allocation_ledger
+                 where underwriting_contract_id = ?
+                   and allocation_reason = 'PUBLIC_ALLOCATION'
+                   and event_type = 'INITIAL_ISSUE'
+                """,
+                Integer.class,
+                contractId
+        )).isEqualTo(30);
+        assertThat(underwritingContractQueryService.getContract(contractId)
+                .reconciliation()
+                .issues()).isEmpty();
+    }
+
+    @Test
     void getRecommendations_stagedIssueReportsIndependentAccountCountsAndExactQuantity() {
         service.createOrderBookInstrument(defaultRequest());
         persistPendingInstrumentRows();
@@ -431,6 +489,46 @@ class OrderBookInstrumentRoleSeparatedIntegrationTest {
                 """,
                 NOW
         );
+    }
+
+    private void seedAutoParticipants(int count) {
+        for (int index = 1; index <= count; index++) {
+            String userKey = "auto-ipo-%03d".formatted(index);
+            String profileType = switch (index % 4) {
+                case 0 -> "SMALL_DIVERSIFIER";
+                case 1 -> "LONG_TERM_HOLDER";
+                case 2 -> "VALUE_ANCHOR";
+                default -> "NOISE_TRADER";
+            };
+            jdbcTemplate.update(
+                    """
+                    insert into stock_auto_participant(
+                        user_key, display_name, enabled, profile_type,
+                        behavior_seed, created_at, updated_at
+                    ) values (?, ?, true, ?, ?, ?, ?)
+                    """,
+                    userKey,
+                    "IPO Auto " + index,
+                    profileType,
+                    (long) index,
+                    NOW,
+                    NOW
+            );
+            jdbcTemplate.update(
+                    """
+                    insert into stock_account(
+                        user_key, account_code, status, participant_category,
+                        self_trade_group_id, cash_balance, created_at, updated_at
+                    ) values (?, ?, 'ACTIVE', 'AUTO_PARTICIPANT', ?, ?, ?, ?)
+                    """,
+                    userKey,
+                    "AIPO%03d".formatted(index),
+                    "AUTO:" + userKey,
+                    BigDecimal.valueOf(10_000_000L + index * 1_000_000L),
+                    NOW,
+                    NOW
+            );
+        }
     }
 
     @Test

@@ -218,6 +218,7 @@ class StockMysqlDdlContractTest {
             "TRUNCATE TABLE stock_order;",
             "TRUNCATE TABLE stock_auto_participant_execution_intent_child;",
             "TRUNCATE TABLE stock_auto_participant_execution_intent;",
+            "TRUNCATE TABLE stock_auto_participant_daily_outcome_summary;",
             "TRUNCATE TABLE stock_auto_participant_execution_retry;",
             "TRUNCATE TABLE stock_auto_participant_order_schedule;",
             "TRUNCATE TABLE portfolio_snapshot;",
@@ -275,6 +276,7 @@ class StockMysqlDdlContractTest {
             "TRUNCATE TABLE stock_order;",
             "TRUNCATE TABLE stock_auto_participant_execution_intent_child;",
             "TRUNCATE TABLE stock_auto_participant_execution_intent;",
+            "TRUNCATE TABLE stock_auto_participant_daily_outcome_summary;",
             "TRUNCATE TABLE stock_auto_participant_execution_retry;",
             "TRUNCATE TABLE stock_auto_participant_order_schedule;",
             "TRUNCATE TABLE stock_price_tick;",
@@ -1028,6 +1030,33 @@ class StockMysqlDdlContractTest {
                 "UPDATE stock_order",
                 "DELETE FROM stock_order",
                 "INSERT INTO stock_order"
+        );
+    }
+
+    @Test
+    void marketReferenceVolumeQualityAlter_matchesCanonicalContract() throws IOException {
+        String alterDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_market_reference_volume_quality_alter.sql"),
+                StandardCharsets.UTF_8
+        );
+        String canonicalDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_all.sql"),
+                StandardCharsets.UTF_8
+        );
+
+        assertThat(firstExecutableSqlLine(alterDdl)).isEqualTo("USE STOCK_SERVICE;");
+        assertThat(normalizeSqlBlock(extractCreateTableBlock(
+                alterDdl,
+                "stock_market_reference_volume_quality_snapshot"
+        ))).isEqualTo(normalizeSqlBlock(extractCreateTableBlock(
+                canonicalDdl,
+                "stock_market_reference_volume_quality_snapshot"
+        )));
+        assertThat(alterDdl).contains(
+                "DROP CHECK chk_stock_market_reference_volume_source",
+                "WHEN 'COMPLETED_20_DAY_MEDIAN' THEN 1",
+                "WHEN 'STAGE_FROZEN' THEN 1",
+                "WHEN 'DAILY_RISE_CAPPED' THEN 1"
         );
     }
 

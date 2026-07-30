@@ -2656,10 +2656,52 @@ CREATE TABLE IF NOT EXISTS stock_market_reference_volume_snapshot (
   CONSTRAINT chk_stock_market_reference_volume_source CHECK (
     CASE source
       WHEN 'FLOAT_FALLBACK' THEN 1
-      WHEN 'COMPLETED_20_DAY_ADV' THEN 1
+      WHEN 'COMPLETED_20_DAY_MEDIAN' THEN 1
       WHEN 'ON_DEMAND_FLOAT_FALLBACK' THEN 1
+      WHEN 'STAGE_FROZEN' THEN 1
+      WHEN 'DAILY_RISE_CAPPED' THEN 1
       ELSE 0
     END = 1
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_market_reference_volume_quality_snapshot (
+  simulation_trade_date DATE NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  observed_daily_volume BIGINT NOT NULL,
+  candidate_reference_daily_volume BIGINT NOT NULL,
+  approved_reference_daily_volume BIGINT NOT NULL,
+  previous_approved_reference_daily_volume BIGINT NULL,
+  model_version VARCHAR(20) NOT NULL,
+  quality_status VARCHAR(20) NOT NULL,
+  calibration_id VARCHAR(80) NOT NULL,
+  rollout_stage SMALLINT NOT NULL,
+  completed_history_days INT NOT NULL,
+  excluded_history_days INT NOT NULL,
+  reference_frozen BOOLEAN NOT NULL DEFAULT FALSE,
+  calculated_at DATETIME NOT NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (simulation_trade_date, symbol),
+  KEY idx_stock_market_reference_quality_symbol_date (
+    symbol, simulation_trade_date
+  ),
+  CONSTRAINT chk_stock_market_reference_quality_quantity CHECK (
+    observed_daily_volume >= 0
+    AND candidate_reference_daily_volume > 0
+    AND approved_reference_daily_volume > 0
+    AND (
+      previous_approved_reference_daily_volume IS NULL
+      OR previous_approved_reference_daily_volume > 0
+    )
+  ),
+  CONSTRAINT chk_stock_market_reference_quality_status CHECK (
+    quality_status IN ('APPROVED', 'PROVISIONAL', 'DEGRADED', 'EXCLUDED')
+  ),
+  CONSTRAINT chk_stock_market_reference_quality_history CHECK (
+    rollout_stage BETWEEN 0 AND 5
+    AND completed_history_days BETWEEN 0 AND 20
+    AND excluded_history_days BETWEEN 0 AND 60
   )
 );
 
@@ -2834,6 +2876,46 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
     AND observed_cancel_count >= 0
   ),
   CONSTRAINT chk_stock_auto_behavior_optimistic_version CHECK (optimistic_version >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_outcome_summary (
+  simulation_trade_date DATE NOT NULL,
+  account_id BIGINT NOT NULL,
+  profile_type VARCHAR(40) NOT NULL,
+  outcome_type VARCHAR(20) NOT NULL,
+  outcome_code VARCHAR(50) NOT NULL,
+  decision_action VARCHAR(10) NOT NULL,
+  execution_objective VARCHAR(30) NOT NULL,
+  event_count BIGINT NOT NULL DEFAULT 0,
+  sample_symbol VARCHAR(20) NOT NULL,
+  sample_event_sequence BIGINT NOT NULL,
+  sample_at DATETIME NOT NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (
+    simulation_trade_date, account_id, outcome_type, outcome_code,
+    decision_action, execution_objective
+  ),
+  KEY idx_stock_auto_outcome_date_profile (
+    simulation_trade_date, profile_type, outcome_type, outcome_code
+  ),
+  CONSTRAINT chk_stock_auto_outcome_type CHECK (
+    outcome_type IN ('DECISION', 'HOLD', 'DROP')
+  ),
+  CONSTRAINT chk_stock_auto_outcome_action CHECK (
+    decision_action IN ('NONE', 'BUY', 'SELL', 'HOLD')
+  ),
+  CONSTRAINT chk_stock_auto_outcome_objective CHECK (
+    execution_objective IN (
+      'NONE', 'VOLUNTARY', 'POSITION_TARGET', 'POSITION_EXIT',
+      'PORTFOLIO_REBALANCE', 'TAKE_PROFIT', 'STOP_LOSS',
+      'HOLDING_PERIOD_EXIT', 'SESSION_CLOSE', 'PRICE_LIMIT_EXIT',
+      'FUNDING_ACCUMULATION'
+    )
+  ),
+  CONSTRAINT chk_stock_auto_outcome_count CHECK (
+    event_count > 0 AND sample_event_sequence >= 0
+  )
 );
 
 CREATE TABLE IF NOT EXISTS stock_auto_participant_order_schedule (

@@ -1,10 +1,14 @@
 package stock.back.service.market.biz;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -17,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import stock.back.service.common.exception.StockException;
 import stock.back.service.market.vo.UnderwritingContractCreateRequest;
 import web.common.core.simulation.SimulationClockSnapshot;
+import web.common.core.utils.DeterministicSeed;
 
 @Service
 public class UnderwritingContractProvisionService {
@@ -24,6 +29,13 @@ public class UnderwritingContractProvisionService {
     private static final String PARTICIPANT_CODE = "DEFAULT_ISSUE_UNDERWRITER";
     private static final String PARTICIPANT_TYPE = "ISSUE_UNDERWRITER";
     private static final String SELF_TRADE_GROUP_ID = "ISSUE_UNDERWRITER:DEFAULT";
+    private static final BigDecimal DEFAULT_AUTO_PARTICIPANT_ALLOCATION_RATE =
+            new BigDecimal("0.100000");
+    private static final BigDecimal MAX_AUTO_PARTICIPANT_ALLOCATION_RATE =
+            new BigDecimal("0.250000");
+    private static final int MAX_AUTO_ALLOCATION_CANDIDATES = 500;
+    private static final int MAX_AUTO_ALLOCATION_RECIPIENTS = 60;
+    private static final int MIN_AUTO_ALLOCATION_RECIPIENTS = 20;
 
     private final JdbcTemplate jdbcTemplate;
     private final JdbcClient jdbcClient;
@@ -59,6 +71,10 @@ public class UnderwritingContractProvisionService {
         PendingAllocation allocation = lockPendingAllocation(normalizedSymbol);
         MarketParticipant participant = requireParticipant();
         LocalDateTime now = clock.simulationDateTime();
+        InitialPublicAllocationPlan publicAllocation = planInitialPublicAllocation(
+                allocation,
+                request
+        );
 
         long underwriterAccountId = insertAccount(normalizedSymbol, now);
         insertParticipantAccount(
@@ -73,22 +89,28 @@ public class UnderwritingContractProvisionService {
                 participant.id(),
                 underwriterAccountId,
                 underwritingType,
+                publicAllocation,
                 now
         );
         transferFloatHolding(
                 allocation,
                 underwriterAccountId,
+                publicAllocation,
                 now
         );
         finalizeInitialAllocation(
                 allocation,
                 contractId,
-                underwriterAccountId
+                underwriterAccountId,
+                publicAllocation,
+                businessDate,
+                now
         );
         insertTransferAudit(
                 allocation,
                 contractId,
                 underwriterAccountId,
+                publicAllocation.underwrittenQuantity(),
                 businessDate,
                 now
         );
@@ -96,6 +118,7 @@ public class UnderwritingContractProvisionService {
                 allocation,
                 contractId,
                 underwritingType,
+                publicAllocation,
                 businessDate,
                 changeReason,
                 normalizedChangedBy,
@@ -106,6 +129,196 @@ public class UnderwritingContractProvisionService {
                 allocation.issuedShares()
         );
         return contractId;
+    }
+
+    private InitialPublicAllocationPlan planInitialPublicAllocation(
+            PendingAllocation allocation,
+            UnderwritingContractCreateRequest request
+    ) {
+        BigDecimal allocationRate = normalizedAutoParticipantAllocationRate(request);
+        long requestedPublicQuantity = BigDecimal.valueOf(allocation.tradableShares())
+                .multiply(allocationRate)
+                .setScale(0, RoundingMode.DOWN)
+                .longValueExact();
+        requestedPublicQuantity = Math.min(
+                requestedPublicQuantity,
+                Math.max(0L, allocation.tradableShares() - 1L)
+        );
+        if (requestedPublicQuantity <= 0L) {
+            return InitialPublicAllocationPlan.empty(allocation.tradableShares());
+        }
+        List<AutoAllocationCandidate> candidates = jdbcClient.sql(
+                        """
+                        select participant.user_key,
+                               participant.profile_type,
+                               account.id as account_id,
+                               account.cash_balance
+                          from stock_auto_participant participant
+                          join stock_account account
+                            on account.user_key = participant.user_key
+                           and account.status = 'ACTIVE'
+                           and account.participant_category = 'AUTO_PARTICIPANT'
+                         where participant.enabled = true
+                           and participant.withdrawn_at is null
+                         order by participant.user_key
+                         limit :limit
+                         for update
+                        """
+                )
+                .param("limit", MAX_AUTO_ALLOCATION_CANDIDATES + 1)
+                .query((rs, rowNum) -> new AutoAllocationCandidate(
+                        rs.getString("user_key"),
+                        rs.getLong("account_id"),
+                        rs.getString("profile_type"),
+                        rs.getBigDecimal("cash_balance"),
+                        allocationWeight(
+                                rs.getString("profile_type"),
+                                rs.getBigDecimal("cash_balance")
+                        )
+                ))
+                .list();
+        if (candidates.size() > MAX_AUTO_ALLOCATION_CANDIDATES) {
+            throw new IllegalStateException(
+                    "Initial public allocation candidate count exceeds bounded limit: "
+                            + candidates.size()
+            );
+        }
+        candidates = candidates.stream()
+                .filter(candidate -> candidate.weight().signum() > 0)
+                .sorted(Comparator
+                        .comparingDouble((AutoAllocationCandidate candidate) -> selectionKey(
+                                allocation.symbol(),
+                                candidate
+                        ))
+                        .thenComparing(AutoAllocationCandidate::userKey))
+                .toList();
+        if (candidates.isEmpty()) {
+            return InitialPublicAllocationPlan.empty(allocation.tradableShares());
+        }
+        int desiredRecipientCount = Math.max(
+                MIN_AUTO_ALLOCATION_RECIPIENTS,
+                (int) Math.ceil(Math.sqrt(requestedPublicQuantity))
+        );
+        int recipientCount = (int) Math.min(
+                requestedPublicQuantity,
+                Math.min(
+                        candidates.size(),
+                        Math.min(MAX_AUTO_ALLOCATION_RECIPIENTS, desiredRecipientCount)
+                )
+        );
+        List<AutoAllocationCandidate> selected = candidates.subList(0, recipientCount);
+        long distributableRemainder = Math.subtractExact(
+                requestedPublicQuantity,
+                recipientCount
+        );
+        BigDecimal totalWeight = selected.stream()
+                .map(AutoAllocationCandidate::weight)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        List<AllocationWork> works = new ArrayList<>(recipientCount);
+        long allocated = recipientCount;
+        for (AutoAllocationCandidate candidate : selected) {
+            BigDecimal exactRemainder = distributableRemainder == 0L
+                    ? BigDecimal.ZERO
+                    : BigDecimal.valueOf(distributableRemainder)
+                            .multiply(candidate.weight())
+                            .divide(totalWeight, 12, RoundingMode.HALF_UP);
+            long floorRemainder = exactRemainder
+                    .setScale(0, RoundingMode.DOWN)
+                    .longValueExact();
+            works.add(new AllocationWork(
+                    candidate,
+                    Math.addExact(1L, floorRemainder),
+                    exactRemainder.subtract(BigDecimal.valueOf(floorRemainder))
+            ));
+            allocated = Math.addExact(allocated, floorRemainder);
+        }
+        long residual = Math.subtractExact(requestedPublicQuantity, allocated);
+        List<AllocationWork> residualPriority = works.stream()
+                .sorted(Comparator
+                        .comparing(AllocationWork::fractionalRemainder)
+                        .reversed()
+                        .thenComparing(work -> work.candidate().userKey()))
+                .toList();
+        for (int index = 0; index < residual; index++) {
+            AllocationWork work = residualPriority.get(index);
+            work.incrementQuantity();
+        }
+        List<InitialPublicAllocation> recipients = works.stream()
+                .map(work -> new InitialPublicAllocation(
+                        work.candidate().userKey(),
+                        work.candidate().accountId(),
+                        work.candidate().profileType(),
+                        work.quantity()
+                ))
+                .sorted(Comparator.comparing(InitialPublicAllocation::userKey))
+                .toList();
+        long publicQuantity = recipients.stream()
+                .mapToLong(InitialPublicAllocation::quantity)
+                .reduce(0L, Math::addExact);
+        if (publicQuantity != requestedPublicQuantity) {
+            throw new IllegalStateException(
+                    "Initial public allocation quantity mismatch: expected="
+                            + requestedPublicQuantity + ", actual=" + publicQuantity
+            );
+        }
+        return new InitialPublicAllocationPlan(
+                recipients,
+                publicQuantity,
+                Math.subtractExact(allocation.tradableShares(), publicQuantity)
+        );
+    }
+
+    private BigDecimal normalizedAutoParticipantAllocationRate(
+            UnderwritingContractCreateRequest request
+    ) {
+        BigDecimal rate = request == null || request.autoParticipantAllocationRate() == null
+                ? DEFAULT_AUTO_PARTICIPANT_ALLOCATION_RATE
+                : request.autoParticipantAllocationRate();
+        if (rate.signum() < 0
+                || rate.compareTo(MAX_AUTO_PARTICIPANT_ALLOCATION_RATE) > 0) {
+            throw StockException.badRequest(
+                    "Auto-participant initial allocation rate must be between 0 and 0.25"
+            );
+        }
+        return rate;
+    }
+
+    private static BigDecimal allocationWeight(
+            String profileType,
+            BigDecimal cashBalance
+    ) {
+        double profileWeight = switch (profileType == null ? "" : profileType) {
+            case "SMALL_DIVERSIFIER" -> 1.80;
+            case "LONG_TERM_HOLDER" -> 1.65;
+            case "VALUE_ANCHOR" -> 1.50;
+            case "DIVIDEND_REINVESTOR" -> 1.35;
+            case "PAYDAY_ACCUMULATOR", "DIP_BUYER", "AVERAGE_DOWN_BUYER" -> 1.20;
+            case "WHALE" -> 1.10;
+            case "DAY_TRADER", "SCALPER" -> 0.65;
+            case "OBSERVER" -> 0.0;
+            default -> 1.0;
+        };
+        if (profileWeight == 0.0) {
+            return BigDecimal.ZERO;
+        }
+        double cash = cashBalance == null
+                ? 0.0
+                : Math.max(0.0, cashBalance.doubleValue());
+        double assetWeight = 1.0 + Math.min(1.5, Math.log10(1.0 + cash) / 8.0);
+        return BigDecimal.valueOf(profileWeight * assetWeight)
+                .setScale(8, RoundingMode.HALF_UP);
+    }
+
+    private static double selectionKey(
+            String symbol,
+            AutoAllocationCandidate candidate
+    ) {
+        long seed = DeterministicSeed.fromUtf8(
+                "INITIAL_PUBLIC_ALLOCATION|" + symbol + "|" + candidate.userKey()
+        );
+        long mantissa = seed >>> 11;
+        double unit = (mantissa + 1.0) / ((1L << 53) + 1.0);
+        return -Math.log(unit) / candidate.weight().doubleValue();
     }
 
     private void requireNoExistingContract(String symbol) {
@@ -285,6 +498,7 @@ public class UnderwritingContractProvisionService {
             long participantId,
             long accountId,
             String underwritingType,
+            InitialPublicAllocationPlan publicAllocation,
             LocalDateTime now
     ) {
         return insertWithGeneratedKey(
@@ -300,7 +514,7 @@ public class UnderwritingContractProvisionService {
                     status, policy_version, created_at, updated_at
                 ) values (
                     ?, ?, ?, ?, ?,
-                    ?, ?, ?, 0,
+                    ?, ?, ?, ?,
                     ?, ?, ?,
                     null, null, 0, 0.00,
                     'ALLOCATED', 1, ?, ?
@@ -319,7 +533,11 @@ public class UnderwritingContractProvisionService {
                             index++,
                             allocation.issuedShares() - allocation.tradableShares()
                     );
-                    statement.setLong(index++, allocation.tradableShares());
+                    statement.setLong(
+                            index++,
+                            publicAllocation.publicAllocationQuantity()
+                    );
+                    statement.setLong(index++, publicAllocation.underwrittenQuantity());
                     statement.setBigDecimal(index++, allocation.issuePrice());
                     statement.setString(index++, underwritingType);
                     statement.setObject(index++, now);
@@ -331,6 +549,7 @@ public class UnderwritingContractProvisionService {
     private void transferFloatHolding(
             PendingAllocation allocation,
             long destinationAccountId,
+            InitialPublicAllocationPlan publicAllocation,
             LocalDateTime now
     ) {
         requireSingleUpdate(
@@ -362,18 +581,39 @@ public class UnderwritingContractProvisionService {
                         """,
                         destinationAccountId,
                         allocation.symbol(),
-                        allocation.tradableShares(),
+                        publicAllocation.underwrittenQuantity(),
                         allocation.floatAveragePrice(),
                         now
                 ),
                 "Issue-underwriter destination inventory transfer"
         );
+        for (InitialPublicAllocation recipient : publicAllocation.recipients()) {
+            requireSingleUpdate(
+                    jdbcTemplate.update(
+                            """
+                            insert into stock_holding(
+                                account_id, symbol, quantity, reserved_quantity,
+                                average_price, updated_at
+                            ) values (?, ?, ?, 0, ?, ?)
+                            """,
+                            recipient.accountId(),
+                            allocation.symbol(),
+                            recipient.quantity(),
+                            allocation.floatAveragePrice(),
+                            now
+                    ),
+                    "Auto-participant initial public allocation holding"
+            );
+        }
     }
 
     private void finalizeInitialAllocation(
             PendingAllocation allocation,
             long contractId,
-            long underwriterAccountId
+            long underwriterAccountId,
+            InitialPublicAllocationPlan publicAllocation,
+            LocalDate businessDate,
+            LocalDateTime now
     ) {
         requireSingleUpdate(
                 jdbcTemplate.update(
@@ -381,6 +621,7 @@ public class UnderwritingContractProvisionService {
                         update stock_security_allocation_ledger
                            set underwriting_contract_id = ?,
                                destination_account_id = ?,
+                               quantity = ?,
                                allocation_reason = 'INITIAL_FLOAT_UNDERWRITER'
                          where id = ?
                            and underwriting_contract_id is null
@@ -389,11 +630,21 @@ public class UnderwritingContractProvisionService {
                         """,
                         contractId,
                         underwriterAccountId,
+                        publicAllocation.underwrittenQuantity(),
                         allocation.floatAllocationId(),
                         allocation.floatCustodyAccountId()
                 ),
                 "Initial float allocation finalization"
         );
+        for (InitialPublicAllocation recipient : publicAllocation.recipients()) {
+            insertPublicAllocation(
+                    allocation,
+                    contractId,
+                    recipient,
+                    businessDate,
+                    now
+            );
+        }
         requireSingleUpdate(
                 jdbcTemplate.update(
                         """
@@ -410,10 +661,49 @@ public class UnderwritingContractProvisionService {
         );
     }
 
+    private void insertPublicAllocation(
+            PendingAllocation allocation,
+            long contractId,
+            InitialPublicAllocation recipient,
+            LocalDate businessDate,
+            LocalDateTime now
+    ) {
+        requireSingleUpdate(
+                jdbcTemplate.update(
+                        """
+                        insert into stock_security_allocation_ledger(
+                            idempotency_key, event_type, corporate_action_id,
+                            underwriting_contract_id, source_account_id,
+                            destination_account_id, symbol, quantity, unit_price,
+                            allocation_reason, tradability_status,
+                            effective_business_date, unlock_business_date,
+                            created_at
+                        ) values (
+                            ?, 'INITIAL_ISSUE', ?, ?, null,
+                            ?, ?, ?, ?,
+                            'PUBLIC_ALLOCATION', 'TRADABLE',
+                            ?, null, ?
+                        )
+                        """,
+                        "INITIAL-PUBLIC:" + allocation.symbol() + ":" + recipient.accountId(),
+                        allocation.corporateActionId(),
+                        contractId,
+                        recipient.accountId(),
+                        allocation.symbol(),
+                        recipient.quantity(),
+                        allocation.floatAveragePrice(),
+                        businessDate,
+                        now
+                ),
+                "Auto-participant initial public allocation audit"
+        );
+    }
+
     private void insertTransferAudit(
             PendingAllocation allocation,
             long contractId,
             long destinationAccountId,
+            long underwrittenQuantity,
             LocalDate businessDate,
             LocalDateTime now
     ) {
@@ -440,7 +730,7 @@ public class UnderwritingContractProvisionService {
                         allocation.floatCustodyAccountId(),
                         destinationAccountId,
                         allocation.symbol(),
-                        allocation.tradableShares(),
+                        underwrittenQuantity,
                         allocation.floatAveragePrice(),
                         businessDate,
                         now
@@ -453,6 +743,7 @@ public class UnderwritingContractProvisionService {
             PendingAllocation allocation,
             long contractId,
             String underwritingType,
+            InitialPublicAllocationPlan publicAllocation,
             LocalDate businessDate,
             String changeReason,
             String changedBy,
@@ -461,23 +752,31 @@ public class UnderwritingContractProvisionService {
         String contractCode = "INITIAL-ISSUE:" + allocation.symbol();
         String configJson = """
                 {
-                  "preset": "INDEPENDENT_PASSIVE_UNDERWRITER_V1",
+                  "preset": "INDEPENDENT_SCHEDULED_UNDERWRITER_V2",
                   "contractId": %d,
                   "contractCode": "%s",
                   "symbol": "%s",
                   "underwritingType": "%s",
                   "status": "ALLOCATED",
+                  "autoParticipantAllocationQuantity": %d,
+                  "autoParticipantRecipientCount": %d,
+                  "underwrittenQuantity": %d,
                   "quantityLimit": 0,
                   "amountLimit": 0.00,
                   "sellOnly": true,
-                  "passiveOnly": true,
+                  "passiveOnly": false,
+                  "passivePreferred": true,
+                  "deadlineCrossingAllowed": true,
                   "cancellationRefundsSubmissionBudget": false
                 }
                 """.formatted(
                 contractId,
                 contractCode,
                 allocation.symbol(),
-                underwritingType
+                underwritingType,
+                publicAllocation.publicAllocationQuantity(),
+                publicAllocation.recipients().size(),
+                publicAllocation.underwrittenQuantity()
         ).trim();
         requireSingleUpdate(
                 jdbcTemplate.update(
@@ -628,5 +927,83 @@ public class UnderwritingContractProvisionService {
             String status,
             String selfTradeGroupId
     ) {
+    }
+
+    private record AutoAllocationCandidate(
+            String userKey,
+            long accountId,
+            String profileType,
+            BigDecimal cashBalance,
+            BigDecimal weight
+    ) {
+    }
+
+    private static final class AllocationWork {
+
+        private final AutoAllocationCandidate candidate;
+        private final BigDecimal fractionalRemainder;
+        private long quantity;
+
+        private AllocationWork(
+                AutoAllocationCandidate candidate,
+                long quantity,
+                BigDecimal fractionalRemainder
+        ) {
+            this.candidate = candidate;
+            this.quantity = quantity;
+            this.fractionalRemainder = fractionalRemainder;
+        }
+
+        AutoAllocationCandidate candidate() {
+            return candidate;
+        }
+
+        long quantity() {
+            return quantity;
+        }
+
+        BigDecimal fractionalRemainder() {
+            return fractionalRemainder;
+        }
+
+        void incrementQuantity() {
+            quantity = Math.addExact(quantity, 1L);
+        }
+    }
+
+    private record InitialPublicAllocation(
+            String userKey,
+            long accountId,
+            String profileType,
+            long quantity
+    ) {
+    }
+
+    private record InitialPublicAllocationPlan(
+            List<InitialPublicAllocation> recipients,
+            long publicAllocationQuantity,
+            long underwrittenQuantity
+    ) {
+
+        InitialPublicAllocationPlan {
+            recipients = List.copyOf(recipients);
+            if (publicAllocationQuantity < 0L || underwrittenQuantity <= 0L) {
+                throw new IllegalArgumentException(
+                        "Initial allocation quantities are inconsistent"
+                );
+            }
+            long recipientQuantity = recipients.stream()
+                    .mapToLong(InitialPublicAllocation::quantity)
+                    .reduce(0L, Math::addExact);
+            if (recipientQuantity != publicAllocationQuantity) {
+                throw new IllegalArgumentException(
+                        "Initial public allocation recipient total is inconsistent"
+                );
+            }
+        }
+
+        static InitialPublicAllocationPlan empty(long tradableShares) {
+            return new InitialPublicAllocationPlan(List.of(), 0L, tradableShares);
+        }
     }
 }

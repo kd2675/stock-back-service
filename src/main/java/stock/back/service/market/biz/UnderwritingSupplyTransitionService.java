@@ -608,7 +608,7 @@ public class UnderwritingSupplyTransitionService {
             int durationDays
     ) {
         Map<String, Object> config = new LinkedHashMap<>();
-        config.put("preset", "INDEPENDENT_PASSIVE_UNDERWRITER_SUPPLY_V1");
+        config.put("preset", "INDEPENDENT_SCHEDULED_UNDERWRITER_SUPPLY_V2");
         config.put("activationAction", "ACTIVATE_SUPPLY");
         config.put("targetStatus", targetStatus);
         config.put("contractId", target.contractId());
@@ -617,7 +617,9 @@ public class UnderwritingSupplyTransitionService {
         config.put("supplyRate", supplyRate);
         config.put("durationDays", durationDays);
         config.put("sellOnly", true);
-        config.put("passiveOnly", true);
+        config.put("passiveOnly", false);
+        config.put("passivePreferred", true);
+        config.put("deadlineCrossingAllowed", true);
         config.put("cancellationRefundsSubmissionBudget", false);
         try {
             return objectMapper.writeValueAsString(config);
@@ -656,7 +658,7 @@ public class UnderwritingSupplyTransitionService {
     ) {
         retireExistingPolicyVersions(target.contractCode(), now);
         Map<String, Object> config = new LinkedHashMap<>();
-        config.put("preset", "INDEPENDENT_PASSIVE_UNDERWRITER_SUPPLY_V1");
+        config.put("preset", "INDEPENDENT_SCHEDULED_UNDERWRITER_SUPPLY_V2");
         config.put("contractId", target.contractId());
         config.put("contractCode", target.contractCode());
         config.put("symbol", target.symbol());
@@ -666,7 +668,9 @@ public class UnderwritingSupplyTransitionService {
         config.put("quantityLimit", quantityLimit);
         config.put("amountLimit", amountLimit);
         config.put("sellOnly", true);
-        config.put("passiveOnly", true);
+        config.put("passiveOnly", false);
+        config.put("passivePreferred", true);
+        config.put("deadlineCrossingAllowed", true);
         config.put("cancellationRefundsSubmissionBudget", false);
         String configJson;
         try {
