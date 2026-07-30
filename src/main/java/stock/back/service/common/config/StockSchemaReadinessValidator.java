@@ -1010,8 +1010,23 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "last_run_at", "lease_until", "lease_owner", "priority", "created_at", "updated_at"
         ));
         requirements.put("stock_auto_participant_execution_retry", Set.of(
-                "source_order_id", "account_id", "symbol", "execution_objective", "side",
+                "source_order_id", "intent_id", "account_id", "symbol", "execution_objective", "side",
                 "retry_at", "created_at", "updated_at"
+        ));
+        requirements.put("stock_auto_participant_execution_intent", Set.of(
+                "id", "simulation_trade_date", "policy_version", "intent_epoch",
+                "account_id", "symbol", "intent_family", "execution_objective",
+                "decision_reason", "side", "target_position_quantity", "target_quantity",
+                "filled_quantity", "open_quantity", "remaining_quantity",
+                "execution_urgency", "deadline_at", "attempt_count", "max_attempts",
+                "next_child_at", "status", "superseded_by_id", "active_child_order_id",
+                "active_identity", "optimistic_version", "created_at", "updated_at",
+                "completed_at"
+        ));
+        requirements.put("stock_auto_participant_execution_intent_child", Set.of(
+                "order_id", "intent_id", "child_sequence", "submitted_quantity",
+                "filled_quantity", "open_quantity", "cancelled_quantity", "status",
+                "created_at", "updated_at"
         ));
         requirements.put("stock_institution_portfolio", Set.of(
                 "id", "participant_id", "account_id", "portfolio_code", "display_name",

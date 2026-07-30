@@ -58,6 +58,8 @@ TRUNCATE TABLE stock_order;
 TRUNCATE TABLE stock_order_book_regime_modifier;
 TRUNCATE TABLE stock_order_book_daily_regime;
 TRUNCATE TABLE stock_market_reference_volume_snapshot;
+TRUNCATE TABLE stock_auto_participant_execution_intent_child;
+TRUNCATE TABLE stock_auto_participant_execution_intent;
 TRUNCATE TABLE stock_auto_participant_execution_retry;
 TRUNCATE TABLE stock_auto_participant_order_schedule;
 
