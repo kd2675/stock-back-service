@@ -47,6 +47,7 @@ TRUNCATE TABLE stock_institution_symbol_mandate;
 TRUNCATE TABLE stock_institution_portfolio;
 TRUNCATE TABLE stock_auto_participant_position_state;
 TRUNCATE TABLE stock_auto_participant_performance_state;
+TRUNCATE TABLE stock_auto_participant_order_intent;
 TRUNCATE TABLE stock_holding_snapshot;
 TRUNCATE TABLE stock_execution_daily_account_snapshot;
 TRUNCATE TABLE stock_order_book_daily_snapshot;

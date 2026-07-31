@@ -35,6 +35,8 @@ public record AutoParticipantV3OperationsResponse(
             long submittedOrderCount,
             BigDecimal submittedNotional,
             long observedExecutionCount,
+            long observedExecutionBuyQuantity,
+            long observedExecutionSellQuantity,
             BigDecimal observedExecutionNotional,
             long observedCancelCount,
             BigDecimal averageFatigueScore
@@ -53,6 +55,8 @@ public record AutoParticipantV3OperationsResponse(
             long submittedOrderCount,
             BigDecimal submittedNotional,
             long observedExecutionCount,
+            long observedExecutionBuyQuantity,
+            long observedExecutionSellQuantity,
             BigDecimal observedExecutionNotional,
             long observedCancelCount,
             String lastResultReason,

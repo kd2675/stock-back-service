@@ -634,6 +634,7 @@ CREATE TABLE IF NOT EXISTS stock_order (
   auto_behavior_model_version VARCHAR(20) NULL,
   auto_policy_version BIGINT NULL,
   auto_behavior_event_sequence BIGINT NULL,
+  auto_intent_id BIGINT NULL,
   decision_urgency VARCHAR(30) NULL,
   post_only BOOLEAN NOT NULL DEFAULT FALSE,
   cancel_reason VARCHAR(40) NULL,
@@ -2772,9 +2773,14 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
   fatigue_updated_at DATETIME NOT NULL,
   submitted_order_count BIGINT NOT NULL DEFAULT 0,
   submitted_notional DECIMAL(24,2) NOT NULL DEFAULT 0.00,
+  submitted_rare_large_order_count BIGINT NOT NULL DEFAULT 0,
+  observed_submission_count BIGINT NOT NULL DEFAULT 0,
+  observed_submission_notional DECIMAL(24,2) NOT NULL DEFAULT 0.00,
+  observed_rare_large_order_count BIGINT NOT NULL DEFAULT 0,
   observed_execution_count BIGINT NOT NULL DEFAULT 0,
   observed_execution_notional DECIMAL(24,2) NOT NULL DEFAULT 0.00,
   observed_cancel_count BIGINT NOT NULL DEFAULT 0,
+  observed_cancel_load DECIMAL(24,6) NOT NULL DEFAULT 0.000000,
   last_attention_at DATETIME NULL,
   last_decision_at DATETIME NULL,
   last_order_at DATETIME NULL,
@@ -2810,12 +2816,25 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
   CONSTRAINT chk_stock_auto_behavior_event_sequence CHECK (event_sequence >= 0),
   CONSTRAINT chk_stock_auto_behavior_fatigue CHECK (fatigue_score >= 0),
   CONSTRAINT chk_stock_auto_behavior_submission CHECK (
-    submitted_order_count >= 0 AND submitted_notional >= 0
+    submitted_order_count >= 0
+    AND submitted_notional >= 0
+    AND submitted_rare_large_order_count >= 0
+    AND submitted_rare_large_order_count <= submitted_order_count
   ),
   CONSTRAINT chk_stock_auto_behavior_observed CHECK (
-    observed_execution_count >= 0
+    observed_submission_count >= 0
+    AND observed_submission_notional >= 0
+    AND observed_rare_large_order_count >= 0
+    AND observed_rare_large_order_count <= observed_submission_count
+    AND observed_execution_count >= 0
     AND observed_execution_notional >= 0
     AND observed_cancel_count >= 0
+    AND observed_cancel_load >= 0
+  ),
+  CONSTRAINT chk_stock_auto_behavior_feedback_cursor CHECK (
+    observed_submission_count <= submitted_order_count
+    AND observed_submission_notional <= submitted_notional
+    AND observed_rare_large_order_count <= submitted_rare_large_order_count
   ),
   CONSTRAINT chk_stock_auto_behavior_optimistic_version CHECK (optimistic_version >= 0)
 );
@@ -2876,10 +2895,88 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_execution_retry (
   PRIMARY KEY (source_order_id),
   KEY idx_stock_auto_execution_retry_due (account_id, retry_at, source_order_id),
   CONSTRAINT chk_stock_auto_execution_retry_objective CHECK (
-    execution_objective IN ('POSITION_TARGET', 'POSITION_EXIT')
+    execution_objective IN (
+      'POSITION_TARGET', 'POSITION_EXIT', 'PORTFOLIO_REBALANCE',
+      'TAKE_PROFIT', 'STOP_LOSS', 'HOLDING_PERIOD_EXIT',
+      'SESSION_CLOSE', 'PRICE_LIMIT_EXIT', 'FUNDING_ACCUMULATION'
+    )
   ),
   CONSTRAINT chk_stock_auto_execution_retry_side CHECK (
     side IN ('BUY', 'SELL')
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_auto_participant_order_intent (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  simulation_trade_date DATE NOT NULL,
+  account_id BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  intent_family VARCHAR(20) NOT NULL,
+  execution_objective VARCHAR(30) NOT NULL,
+  side VARCHAR(10) NOT NULL,
+  target_quantity BIGINT NOT NULL,
+  filled_quantity BIGINT NOT NULL DEFAULT 0,
+  open_quantity BIGINT NOT NULL DEFAULT 0,
+  remaining_quantity BIGINT NOT NULL,
+  active_child_order_id BIGINT NULL,
+  active_child_quantity BIGINT NOT NULL DEFAULT 0,
+  active_child_filled_quantity BIGINT NOT NULL DEFAULT 0,
+  deadline_at DATETIME NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  policy_version BIGINT NOT NULL,
+  behavior_event_sequence BIGINT NOT NULL,
+  superseded_by BIGINT NULL,
+  optimistic_version BIGINT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_stock_auto_intent_active (
+    simulation_trade_date, account_id, symbol, intent_family, status, id
+  ),
+  KEY idx_stock_auto_intent_child (active_child_order_id, status, id),
+  CONSTRAINT chk_stock_auto_intent_family CHECK (
+    intent_family IN ('TARGET', 'EXIT')
+  ),
+  CONSTRAINT chk_stock_auto_intent_objective CHECK (
+    execution_objective IN (
+      'POSITION_TARGET', 'POSITION_EXIT', 'PORTFOLIO_REBALANCE',
+      'TAKE_PROFIT', 'STOP_LOSS', 'HOLDING_PERIOD_EXIT',
+      'SESSION_CLOSE', 'PRICE_LIMIT_EXIT', 'FUNDING_ACCUMULATION'
+    )
+  ),
+  CONSTRAINT chk_stock_auto_intent_side CHECK (side IN ('BUY', 'SELL')),
+  CONSTRAINT chk_stock_auto_intent_status CHECK (
+    status IN ('ACTIVE', 'COMPLETED', 'SUPERSEDED', 'EXPIRED')
+  ),
+  CONSTRAINT chk_stock_auto_intent_quantity CHECK (
+    target_quantity > 0
+    AND filled_quantity >= 0
+    AND open_quantity >= 0
+    AND remaining_quantity >= 0
+    AND target_quantity = filled_quantity + open_quantity + remaining_quantity
+    AND active_child_quantity >= 0
+    AND active_child_filled_quantity >= 0
+    AND active_child_filled_quantity <= active_child_quantity
+  ),
+  CONSTRAINT chk_stock_auto_intent_child CHECK (
+    (
+      active_child_order_id IS NULL
+      AND active_child_quantity = 0
+      AND active_child_filled_quantity = 0
+      AND open_quantity = 0
+    )
+    OR (
+      active_child_order_id IS NOT NULL
+      AND active_child_quantity > 0
+      AND active_child_filled_quantity < active_child_quantity
+      AND open_quantity =
+          active_child_quantity - active_child_filled_quantity
+    )
+  ),
+  CONSTRAINT chk_stock_auto_intent_version CHECK (
+    policy_version > 0
+    AND behavior_event_sequence >= 0
+    AND optimistic_version >= 0
   )
 );
 

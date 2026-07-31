@@ -65,6 +65,7 @@ import stock.back.service.market.vo.AutoParticipantSymbolConfigRequest;
 import stock.back.service.market.vo.AutoParticipantSymbolConfigResponse;
 import stock.back.service.market.vo.AutoParticipantWithdrawalAuditResponse;
 import stock.back.service.market.vo.AutoParticipantV3OperationsResponse;
+import stock.back.service.market.vo.AutoParticipantV3PolicyScheduleRequest;
 import stock.back.service.market.vo.AutoParticipantV3RuntimeRequest;
 import stock.back.service.market.vo.InstitutionPortfolioCashAdjustmentRequest;
 import stock.back.service.market.vo.InstitutionPortfolioResponse;
@@ -407,6 +408,19 @@ public class AutoMarketAdminController {
             UserContext userContext
     ) {
         autoParticipantV3OperationsService.updateRuntime(
+                request,
+                userContext.getUserKey()
+        );
+        return ResponseDataDTO.of(autoParticipantV3OperationsService.getOperations());
+    }
+
+    @PostMapping("/auto-market/v3/policies/scheduled")
+    public ResponseDataDTO<AutoParticipantV3OperationsResponse>
+    scheduleAutoParticipantV3Policy(
+            @RequestBody AutoParticipantV3PolicyScheduleRequest request,
+            UserContext userContext
+    ) {
+        autoParticipantV3OperationsService.schedulePolicy(
                 request,
                 userContext.getUserKey()
         );

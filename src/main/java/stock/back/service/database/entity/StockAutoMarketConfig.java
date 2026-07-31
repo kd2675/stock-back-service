@@ -104,7 +104,7 @@ public class StockAutoMarketConfig {
         config.secondaryLiquidityPressureBias = 0;
         config.secondaryExecutionAggressionPressureBias = 0;
         config.maxOrderQuantity = maxOrderQuantity;
-        config.orderTtlSeconds = 15;
+        config.orderTtlSeconds = 3_000;
         config.updatedAt = updatedAt == null ? LocalDateTime.now() : updatedAt;
         return config;
     }

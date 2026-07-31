@@ -419,9 +419,14 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
   fatigue_updated_at DATETIME NOT NULL,
   submitted_order_count BIGINT NOT NULL DEFAULT 0,
   submitted_notional DECIMAL(24,2) NOT NULL DEFAULT 0.00,
+  submitted_rare_large_order_count BIGINT NOT NULL DEFAULT 0,
+  observed_submission_count BIGINT NOT NULL DEFAULT 0,
+  observed_submission_notional DECIMAL(24,2) NOT NULL DEFAULT 0.00,
+  observed_rare_large_order_count BIGINT NOT NULL DEFAULT 0,
   observed_execution_count BIGINT NOT NULL DEFAULT 0,
   observed_execution_notional DECIMAL(24,2) NOT NULL DEFAULT 0.00,
   observed_cancel_count BIGINT NOT NULL DEFAULT 0,
+  observed_cancel_load DECIMAL(24,6) NOT NULL DEFAULT 0.000000,
   last_attention_at DATETIME NULL,
   last_decision_at DATETIME NULL,
   last_order_at DATETIME NULL,
@@ -452,9 +457,16 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
     AND fatigue_score >= 0
     AND submitted_order_count >= 0
     AND submitted_notional >= 0
+    AND submitted_rare_large_order_count >= 0
+    AND submitted_rare_large_order_count <= submitted_order_count
+    AND observed_submission_count >= 0
+    AND observed_submission_notional >= 0
+    AND observed_rare_large_order_count >= 0
+    AND observed_rare_large_order_count <= observed_submission_count
     AND observed_execution_count >= 0
     AND observed_execution_notional >= 0
     AND observed_cancel_count >= 0
+    AND observed_cancel_load >= 0
     AND recovery_factor BETWEEN 0 AND 1
     AND optimistic_version >= 0
   )
@@ -659,4 +671,265 @@ DEALLOCATE PREPARE v3_profile_inventory_check_stmt;
 ALTER TABLE stock_auto_participant_profile_config
   ADD CONSTRAINT chk_stock_auto_profile_inventory_mode CHECK (
     inventory_mode = 'SIGNAL_DRIVEN'
+  );
+
+-- Automatic-participant execution intents preserve profile-derived remaining
+-- quantity without turning it into a daily volume quota. One live child is
+-- linked to its parent so profile evaluation and TTL retry cannot stack orders.
+SET @v3_order_intent_column_sql := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND table_name = 'stock_order'
+       AND column_name = 'auto_intent_id'
+  ),
+  'SELECT 1',
+  'ALTER TABLE stock_order
+     ADD COLUMN auto_intent_id BIGINT NULL AFTER auto_behavior_event_sequence,
+     ALGORITHM=INSTANT'
+);
+PREPARE v3_order_intent_column_stmt FROM @v3_order_intent_column_sql;
+EXECUTE v3_order_intent_column_stmt;
+DEALLOCATE PREPARE v3_order_intent_column_stmt;
+
+SET @v3_drop_execution_retry_objective_check_sql := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+     WHERE constraint_schema = DATABASE()
+       AND table_name = 'stock_auto_participant_execution_retry'
+       AND constraint_name = 'chk_stock_auto_execution_retry_objective'
+  ),
+  'ALTER TABLE stock_auto_participant_execution_retry
+     DROP CHECK chk_stock_auto_execution_retry_objective',
+  'SELECT 1'
+);
+PREPARE v3_drop_execution_retry_objective_check_stmt
+  FROM @v3_drop_execution_retry_objective_check_sql;
+EXECUTE v3_drop_execution_retry_objective_check_stmt;
+DEALLOCATE PREPARE v3_drop_execution_retry_objective_check_stmt;
+
+ALTER TABLE stock_auto_participant_execution_retry
+  ADD CONSTRAINT chk_stock_auto_execution_retry_objective CHECK (
+    execution_objective IN (
+      'POSITION_TARGET', 'POSITION_EXIT', 'PORTFOLIO_REBALANCE',
+      'TAKE_PROFIT', 'STOP_LOSS', 'HOLDING_PERIOD_EXIT',
+      'SESSION_CLOSE', 'PRICE_LIMIT_EXIT', 'FUNDING_ACCUMULATION'
+    )
+  );
+
+CREATE TABLE IF NOT EXISTS stock_auto_participant_order_intent (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  simulation_trade_date DATE NOT NULL,
+  account_id BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  intent_family VARCHAR(20) NOT NULL,
+  execution_objective VARCHAR(30) NOT NULL,
+  side VARCHAR(10) NOT NULL,
+  target_quantity BIGINT NOT NULL,
+  filled_quantity BIGINT NOT NULL DEFAULT 0,
+  open_quantity BIGINT NOT NULL DEFAULT 0,
+  remaining_quantity BIGINT NOT NULL,
+  active_child_order_id BIGINT NULL,
+  active_child_quantity BIGINT NOT NULL DEFAULT 0,
+  active_child_filled_quantity BIGINT NOT NULL DEFAULT 0,
+  deadline_at DATETIME NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  policy_version BIGINT NOT NULL,
+  behavior_event_sequence BIGINT NOT NULL,
+  superseded_by BIGINT NULL,
+  optimistic_version BIGINT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_stock_auto_intent_active (
+    simulation_trade_date, account_id, symbol, intent_family, status, id
+  ),
+  KEY idx_stock_auto_intent_child (active_child_order_id, status, id),
+  CONSTRAINT chk_stock_auto_intent_family CHECK (
+    intent_family IN ('TARGET', 'EXIT')
+  ),
+  CONSTRAINT chk_stock_auto_intent_objective CHECK (
+    execution_objective IN (
+      'POSITION_TARGET', 'POSITION_EXIT', 'PORTFOLIO_REBALANCE',
+      'TAKE_PROFIT', 'STOP_LOSS', 'HOLDING_PERIOD_EXIT',
+      'SESSION_CLOSE', 'PRICE_LIMIT_EXIT', 'FUNDING_ACCUMULATION'
+    )
+  ),
+  CONSTRAINT chk_stock_auto_intent_side CHECK (side IN ('BUY', 'SELL')),
+  CONSTRAINT chk_stock_auto_intent_status CHECK (
+    status IN ('ACTIVE', 'COMPLETED', 'SUPERSEDED', 'EXPIRED')
+  ),
+  CONSTRAINT chk_stock_auto_intent_quantity CHECK (
+    target_quantity > 0
+    AND filled_quantity >= 0
+    AND open_quantity >= 0
+    AND remaining_quantity >= 0
+    AND target_quantity = filled_quantity + open_quantity + remaining_quantity
+    AND active_child_quantity >= 0
+    AND active_child_filled_quantity >= 0
+    AND active_child_filled_quantity <= active_child_quantity
+  ),
+  CONSTRAINT chk_stock_auto_intent_child CHECK (
+    (
+      active_child_order_id IS NULL
+      AND active_child_quantity = 0
+      AND active_child_filled_quantity = 0
+      AND open_quantity = 0
+    )
+    OR (
+      active_child_order_id IS NOT NULL
+      AND active_child_quantity > 0
+      AND active_child_filled_quantity < active_child_quantity
+      AND open_quantity =
+          active_child_quantity - active_child_filled_quantity
+    )
+  ),
+  CONSTRAINT chk_stock_auto_intent_version CHECK (
+    policy_version > 0
+    AND behavior_event_sequence >= 0
+    AND optimistic_version >= 0
+  )
+);
+
+SET @v3_behavior_feedback_clauses := '';
+SET @v3_behavior_feedback_clauses := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND table_name = 'stock_auto_participant_daily_behavior_state'
+       AND column_name = 'submitted_rare_large_order_count'
+  ),
+  @v3_behavior_feedback_clauses,
+  'ADD COLUMN submitted_rare_large_order_count BIGINT NOT NULL DEFAULT 0
+     AFTER submitted_notional'
+);
+SET @v3_behavior_feedback_clauses := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND table_name = 'stock_auto_participant_daily_behavior_state'
+       AND column_name = 'observed_submission_count'
+  ),
+  @v3_behavior_feedback_clauses,
+  CONCAT_WS(', ', NULLIF(@v3_behavior_feedback_clauses, ''),
+    'ADD COLUMN observed_submission_count BIGINT NOT NULL DEFAULT 0
+       AFTER submitted_rare_large_order_count')
+);
+SET @v3_behavior_feedback_clauses := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND table_name = 'stock_auto_participant_daily_behavior_state'
+       AND column_name = 'observed_submission_notional'
+  ),
+  @v3_behavior_feedback_clauses,
+  CONCAT_WS(', ', NULLIF(@v3_behavior_feedback_clauses, ''),
+    'ADD COLUMN observed_submission_notional DECIMAL(24,2) NOT NULL DEFAULT 0.00
+       AFTER observed_submission_count')
+);
+SET @v3_behavior_feedback_clauses := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND table_name = 'stock_auto_participant_daily_behavior_state'
+       AND column_name = 'observed_rare_large_order_count'
+  ),
+  @v3_behavior_feedback_clauses,
+  CONCAT_WS(', ', NULLIF(@v3_behavior_feedback_clauses, ''),
+    'ADD COLUMN observed_rare_large_order_count BIGINT NOT NULL DEFAULT 0
+       AFTER observed_submission_notional')
+);
+SET @v3_behavior_feedback_clauses := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+     WHERE table_schema = DATABASE()
+       AND table_name = 'stock_auto_participant_daily_behavior_state'
+       AND column_name = 'observed_cancel_load'
+  ),
+  @v3_behavior_feedback_clauses,
+  CONCAT_WS(', ', NULLIF(@v3_behavior_feedback_clauses, ''),
+    'ADD COLUMN observed_cancel_load DECIMAL(24,6) NOT NULL DEFAULT 0.000000
+       AFTER observed_cancel_count')
+);
+SET @v3_behavior_feedback_alter_sql := IF(
+  @v3_behavior_feedback_clauses = '',
+  'SELECT 1',
+  CONCAT(
+    'ALTER TABLE stock_auto_participant_daily_behavior_state ',
+    @v3_behavior_feedback_clauses
+  )
+);
+PREPARE v3_behavior_feedback_alter_stmt FROM @v3_behavior_feedback_alter_sql;
+EXECUTE v3_behavior_feedback_alter_stmt;
+DEALLOCATE PREPARE v3_behavior_feedback_alter_stmt;
+
+SET @v3_drop_behavior_submission_check_sql := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+     WHERE constraint_schema = DATABASE()
+       AND table_name = 'stock_auto_participant_daily_behavior_state'
+       AND constraint_name = 'chk_stock_auto_behavior_submission'
+  ),
+  'ALTER TABLE stock_auto_participant_daily_behavior_state
+     DROP CHECK chk_stock_auto_behavior_submission',
+  'SELECT 1'
+);
+PREPARE v3_drop_behavior_submission_check_stmt
+  FROM @v3_drop_behavior_submission_check_sql;
+EXECUTE v3_drop_behavior_submission_check_stmt;
+DEALLOCATE PREPARE v3_drop_behavior_submission_check_stmt;
+
+SET @v3_drop_behavior_observed_check_sql := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+     WHERE constraint_schema = DATABASE()
+       AND table_name = 'stock_auto_participant_daily_behavior_state'
+       AND constraint_name = 'chk_stock_auto_behavior_observed'
+  ),
+  'ALTER TABLE stock_auto_participant_daily_behavior_state
+     DROP CHECK chk_stock_auto_behavior_observed',
+  'SELECT 1'
+);
+PREPARE v3_drop_behavior_observed_check_stmt
+  FROM @v3_drop_behavior_observed_check_sql;
+EXECUTE v3_drop_behavior_observed_check_stmt;
+DEALLOCATE PREPARE v3_drop_behavior_observed_check_stmt;
+
+SET @v3_drop_behavior_feedback_check_sql := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.table_constraints
+     WHERE constraint_schema = DATABASE()
+       AND table_name = 'stock_auto_participant_daily_behavior_state'
+       AND constraint_name = 'chk_stock_auto_behavior_feedback_cursor'
+  ),
+  'ALTER TABLE stock_auto_participant_daily_behavior_state
+     DROP CHECK chk_stock_auto_behavior_feedback_cursor',
+  'SELECT 1'
+);
+PREPARE v3_drop_behavior_feedback_check_stmt
+  FROM @v3_drop_behavior_feedback_check_sql;
+EXECUTE v3_drop_behavior_feedback_check_stmt;
+DEALLOCATE PREPARE v3_drop_behavior_feedback_check_stmt;
+
+ALTER TABLE stock_auto_participant_daily_behavior_state
+  ADD CONSTRAINT chk_stock_auto_behavior_submission CHECK (
+    submitted_order_count >= 0
+    AND submitted_notional >= 0
+    AND submitted_rare_large_order_count >= 0
+    AND submitted_rare_large_order_count <= submitted_order_count
+  ),
+  ADD CONSTRAINT chk_stock_auto_behavior_observed CHECK (
+    observed_submission_count >= 0
+    AND observed_submission_notional >= 0
+    AND observed_rare_large_order_count >= 0
+    AND observed_rare_large_order_count <= observed_submission_count
+    AND observed_execution_count >= 0
+    AND observed_execution_notional >= 0
+    AND observed_cancel_count >= 0
+    AND observed_cancel_load >= 0
+  ),
+  ADD CONSTRAINT chk_stock_auto_behavior_feedback_cursor CHECK (
+    observed_submission_count <= submitted_order_count
+    AND observed_submission_notional <= submitted_notional
+    AND observed_rare_large_order_count <= submitted_rare_large_order_count
   );

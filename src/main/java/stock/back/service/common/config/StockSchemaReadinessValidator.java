@@ -298,10 +298,19 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_auto_behavior_event_sequence", Set.of("event_sequence")),
             Map.entry("chk_stock_auto_behavior_fatigue", Set.of("fatigue_score")),
             Map.entry("chk_stock_auto_behavior_submission", Set.of(
-                    "submitted_order_count", "submitted_notional"
+                    "submitted_order_count", "submitted_notional",
+                    "submitted_rare_large_order_count"
             )),
             Map.entry("chk_stock_auto_behavior_observed", Set.of(
-                    "observed_execution_count", "observed_execution_notional", "observed_cancel_count"
+                    "observed_submission_count", "observed_submission_notional",
+                    "observed_rare_large_order_count", "observed_execution_count",
+                    "observed_execution_notional", "observed_cancel_count",
+                    "observed_cancel_load"
+            )),
+            Map.entry("chk_stock_auto_behavior_feedback_cursor", Set.of(
+                    "observed_submission_count", "submitted_order_count",
+                    "observed_submission_notional", "submitted_notional",
+                    "observed_rare_large_order_count", "submitted_rare_large_order_count"
             )),
             Map.entry("chk_stock_auto_behavior_optimistic_version", Set.of("optimistic_version")),
             Map.entry("chk_stock_order_funding_budget_type", Set.of("payday", "dividend")),
@@ -313,7 +322,27 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_order_auto_behavior_model", Set.of("v3")),
             Map.entry("chk_stock_order_auto_policy_version", Set.of("auto_policy_version")),
             Map.entry("chk_stock_order_auto_event_sequence", Set.of("auto_behavior_event_sequence")),
+            Map.entry("chk_stock_order_decision_urgency", Set.of(
+                    "voluntary", "risk_reduction", "mandatory_close",
+                    "operational_quote", "position_target", "position_exit"
+            )),
             Map.entry("chk_stock_order_auto_profile_type", AUTO_PARTICIPANT_PROFILE_CHECK_TOKENS),
+            Map.entry("chk_stock_auto_intent_family", Set.of("target", "exit")),
+            Map.entry("chk_stock_auto_intent_objective", Set.of(
+                    "portfolio_rebalance", "take_profit", "stop_loss",
+                    "holding_period_exit", "session_close", "price_limit_exit",
+                    "funding_accumulation"
+            )),
+            Map.entry("chk_stock_auto_intent_status", Set.of(
+                    "active", "completed", "superseded", "expired"
+            )),
+            Map.entry("chk_stock_auto_intent_quantity", Set.of(
+                    "target_quantity", "filled_quantity", "open_quantity", "remaining_quantity"
+            )),
+            Map.entry("chk_stock_auto_intent_child", Set.of(
+                    "active_child_order_id", "active_child_quantity",
+                    "active_child_filled_quantity"
+            )),
             Map.entry("chk_stock_order_strategy_origin_type", Set.of(
                     "institutional_investor", "liquidity_provider", "issue_underwriter"
             )),
@@ -607,6 +636,9 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "idx_stock_order_strategy_decision",
                     "idx_stock_order_strategy_liquidity",
                     "idx_stock_order_strategy_underwriting"
+            )),
+            Map.entry("stock_auto_participant_order_intent", Set.of(
+                    "idx_stock_auto_intent_active", "idx_stock_auto_intent_child"
             )),
             Map.entry("stock_post_close_cycle", Set.of(
                     "idx_stock_post_close_cycle_scope_date_status",
@@ -993,7 +1025,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
         requirements.put("stock_order", Set.of(
                 "origin_type", "self_trade_group_id",
                 "funding_budget_type", "expires_at", "auto_profile_type", "auto_behavior_model_version",
-                "auto_policy_version", "auto_behavior_event_sequence", "decision_urgency",
+                "auto_policy_version", "auto_behavior_event_sequence", "auto_intent_id", "decision_urgency",
                 "post_only", "cancel_reason"
         ));
         requirements.put("stock_market_reference_volume_snapshot", Set.of(
@@ -1010,8 +1042,11 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "simulation_trade_date", "account_id", "user_key", "profile_type",
                 "policy_version", "participant_config_version", "activity_state", "activity_session",
                 "daily_seed", "event_sequence", "fatigue_score", "fatigue_updated_at",
-                "submitted_order_count", "submitted_notional", "observed_execution_count",
-                "observed_execution_notional", "observed_cancel_count", "last_attention_at",
+                "submitted_order_count", "submitted_notional", "submitted_rare_large_order_count",
+                "observed_submission_count", "observed_submission_notional",
+                "observed_rare_large_order_count", "observed_execution_count",
+                "observed_execution_notional", "observed_cancel_count", "observed_cancel_load",
+                "last_attention_at",
                 "last_decision_at", "last_order_at", "last_result_reason", "last_hold_reason",
                 "optimistic_version", "created_at", "updated_at"
         ));
@@ -1024,6 +1059,15 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
         requirements.put("stock_auto_participant_execution_retry", Set.of(
                 "source_order_id", "account_id", "symbol", "execution_objective", "side",
                 "retry_at", "created_at", "updated_at"
+        ));
+        requirements.put("stock_auto_participant_order_intent", Set.of(
+                "id", "simulation_trade_date", "account_id", "symbol",
+                "intent_family", "execution_objective", "side",
+                "target_quantity", "filled_quantity", "open_quantity", "remaining_quantity",
+                "active_child_order_id", "active_child_quantity",
+                "active_child_filled_quantity", "deadline_at", "status",
+                "policy_version", "behavior_event_sequence", "superseded_by",
+                "optimistic_version", "created_at", "updated_at"
         ));
         requirements.put("stock_institution_portfolio", Set.of(
                 "id", "participant_id", "account_id", "portfolio_code", "display_name",

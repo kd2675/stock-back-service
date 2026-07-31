@@ -4,8 +4,11 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -14,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import stock.back.service.common.exception.StockException;
 import stock.back.service.market.vo.AutoParticipantV3OperationsResponse;
+import stock.back.service.market.vo.AutoParticipantV3PolicyScheduleRequest;
 import stock.back.service.market.vo.AutoParticipantV3RuntimeRequest;
 import web.common.core.simulation.SimulationClockSnapshot;
 
@@ -26,6 +30,7 @@ public class AutoParticipantV3OperationsService {
     private final JdbcTemplate jdbcTemplate;
     private final JdbcClient jdbcClient;
     private final SimulationClockService simulationClockService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public AutoParticipantV3OperationsService(
             JdbcTemplate jdbcTemplate,
@@ -156,6 +161,83 @@ public class AutoParticipantV3OperationsService {
         );
     }
 
+    @Transactional(transactionManager = "pubJdbcTransactionManager")
+    public void schedulePolicy(
+            AutoParticipantV3PolicyScheduleRequest request,
+            String changedBy
+    ) {
+        if (request == null || request.effectiveTradeDate() == null) {
+            throw StockException.badRequest(
+                    "V3 policy and effective trade date are required"
+            );
+        }
+        String reason = normalizeReason(request.changeReason());
+        validatePolicy(request);
+        SimulationClockSnapshot clock = simulationClockService.currentSnapshot();
+        if (!request.effectiveTradeDate().isAfter(clock.simulationDate())) {
+            throw StockException.badRequest(
+                    "V3 policy must be scheduled for a future simulation trade date"
+            );
+        }
+        List<Long> activePolicies = jdbcTemplate.query(
+                """
+                select policy_version
+                  from stock_auto_participant_policy_revision
+                 where status = 'ACTIVE'
+                 order by policy_version
+                 for update
+                """,
+                (resultSet, rowNumber) -> resultSet.getLong(1)
+        );
+        if (activePolicies.size() != 1) {
+            throw StockException.conflict(
+                    "Exactly one active V3 policy is required before scheduling"
+            );
+        }
+        List<Long> scheduledPolicies = jdbcTemplate.query(
+                """
+                select policy_version
+                  from stock_auto_participant_policy_revision
+                 where status = 'SCHEDULED'
+                 order by policy_version
+                 for update
+                """,
+                (resultSet, rowNumber) -> resultSet.getLong(1)
+        );
+        if (!scheduledPolicies.isEmpty()) {
+            throw StockException.conflict(
+                    "A scheduled V3 policy already exists; retire or activate it before scheduling another"
+            );
+        }
+
+        String policyJson = serializePolicy(request, reason);
+        int inserted = jdbcTemplate.update(
+                """
+                insert into stock_auto_participant_policy_revision(
+                    status, effective_trade_date, runtime_enabled,
+                    policy_json, created_by, created_at,
+                    activated_at, retired_at
+                ) values ('SCHEDULED', ?, true, ?, ?, ?, null, null)
+                """,
+                request.effectiveTradeDate(),
+                policyJson,
+                normalizeActor(changedBy),
+                clock.simulationDateTime()
+        );
+        if (inserted != 1) {
+            throw StockException.conflict(
+                    "Scheduled V3 policy could not be created"
+            );
+        }
+        log.info(
+                "Auto participant V3 policy scheduled: effectiveTradeDate={}, stage={}, changedBy={}, reason={}",
+                request.effectiveTradeDate(),
+                request.flowCalibrationStage(),
+                normalizeActor(changedBy),
+                reason
+        );
+    }
+
     private List<AutoParticipantV3OperationsResponse.DailyAccountState> findDailyStates(
             LocalDate tradeDate
     ) {
@@ -167,6 +249,10 @@ public class AutoParticipantV3OperationsService {
                                state.fatigue_score, state.submitted_order_count,
                                state.submitted_notional,
                                state.observed_execution_count,
+                               coalesce(execution.buy_quantity, 0)
+                                   as observed_execution_buy_quantity,
+                               coalesce(execution.sell_quantity, 0)
+                                   as observed_execution_sell_quantity,
                                state.observed_execution_notional,
                                state.observed_cancel_count,
                                state.last_result_reason, state.last_hold_reason,
@@ -179,6 +265,10 @@ public class AutoParticipantV3OperationsService {
                           left join stock_auto_participant_order_schedule schedule
                             on schedule.account_id = state.account_id
                            and schedule.simulation_trade_date =
+                               state.simulation_trade_date
+                          left join stock_execution_account_day_summary execution
+                            on execution.account_id = state.account_id
+                           and execution.simulation_trade_date =
                                state.simulation_trade_date
                          where state.simulation_trade_date = :tradeDate
                          order by state.account_id
@@ -200,6 +290,8 @@ public class AutoParticipantV3OperationsService {
                                 rs.getLong("submitted_order_count"),
                                 rs.getBigDecimal("submitted_notional"),
                                 rs.getLong("observed_execution_count"),
+                                rs.getLong("observed_execution_buy_quantity"),
+                                rs.getLong("observed_execution_sell_quantity"),
                                 rs.getBigDecimal("observed_execution_notional"),
                                 rs.getLong("observed_cancel_count"),
                                 rs.getString("last_result_reason"),
@@ -228,6 +320,12 @@ public class AutoParticipantV3OperationsService {
         long executionCount = states.stream()
                 .mapToLong(AutoParticipantV3OperationsResponse.DailyAccountState::observedExecutionCount)
                 .sum();
+        long executionBuyQuantity = states.stream()
+                .mapToLong(AutoParticipantV3OperationsResponse.DailyAccountState::observedExecutionBuyQuantity)
+                .sum();
+        long executionSellQuantity = states.stream()
+                .mapToLong(AutoParticipantV3OperationsResponse.DailyAccountState::observedExecutionSellQuantity)
+                .sum();
         BigDecimal executionNotional = states.stream()
                 .map(AutoParticipantV3OperationsResponse.DailyAccountState::observedExecutionNotional)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -250,6 +348,8 @@ public class AutoParticipantV3OperationsService {
                 submittedCount,
                 submittedNotional,
                 executionCount,
+                executionBuyQuantity,
+                executionSellQuantity,
                 executionNotional,
                 cancelCount,
                 averageFatigue
@@ -260,5 +360,149 @@ public class AutoParticipantV3OperationsService {
         return changedBy == null || changedBy.isBlank()
                 ? "UNKNOWN_ADMIN"
                 : changedBy.trim();
+    }
+
+    private String normalizeReason(String changeReason) {
+        String reason = changeReason == null ? "" : changeReason.trim();
+        if (reason.isEmpty() || reason.length() > 200) {
+            throw StockException.badRequest(
+                    "V3 policy change reason must contain 1 to 200 characters"
+            );
+        }
+        return reason;
+    }
+
+    private void validatePolicy(AutoParticipantV3PolicyScheduleRequest request) {
+        if (request.executionIntercept() == null
+                || request.signalSensitivity() == null
+                || request.fatigueSensitivity() == null
+                || request.fatigueHalfLifeSeconds() == null
+                || request.reentryTauSeconds() == null
+                || request.ordinaryQuantityGamma() == null
+                || request.rareLargeOrderProbability() == null
+                || request.flowCalibrationStage() == null
+                || request.voluntaryAttentionScale() == null
+                || request.executionInterceptOffset() == null
+                || request.profileFollowThroughScale() == null
+                || request.ordinaryChildNotionalRate() == null
+                || request.rareChildNotionalRate() == null
+                || request.maxAttentionEventsPerSession() == null) {
+            throw StockException.badRequest(
+                    "All V3 probabilistic policy fields are required"
+            );
+        }
+        requireFinite(request.executionIntercept(), "executionIntercept");
+        requireFinite(request.signalSensitivity(), "signalSensitivity");
+        requireFinite(request.fatigueSensitivity(), "fatigueSensitivity");
+        requirePositive(request.fatigueHalfLifeSeconds(), "fatigueHalfLifeSeconds");
+        requirePositive(request.reentryTauSeconds(), "reentryTauSeconds");
+        requirePositive(request.ordinaryQuantityGamma(), "ordinaryQuantityGamma");
+        requireRange(
+                request.rareLargeOrderProbability(),
+                0.0,
+                1.0,
+                "rareLargeOrderProbability"
+        );
+        if (request.flowCalibrationStage() < 1
+                || request.flowCalibrationStage() > 4) {
+            throw StockException.badRequest(
+                    "flowCalibrationStage must be between 1 and 4"
+            );
+        }
+        requireRange(
+                request.voluntaryAttentionScale(),
+                0.1,
+                4.0,
+                "voluntaryAttentionScale"
+        );
+        requireRange(
+                request.executionInterceptOffset(),
+                -4.0,
+                4.0,
+                "executionInterceptOffset"
+        );
+        requireRange(
+                request.profileFollowThroughScale(),
+                0.1,
+                3.0,
+                "profileFollowThroughScale"
+        );
+        requireRange(
+                request.ordinaryChildNotionalRate(),
+                0.001,
+                0.020,
+                "ordinaryChildNotionalRate"
+        );
+        requireRange(
+                request.rareChildNotionalRate(),
+                request.ordinaryChildNotionalRate(),
+                0.050,
+                "rareChildNotionalRate"
+        );
+        requireRange(
+                request.maxAttentionEventsPerSession(),
+                1.0,
+                200.0,
+                "maxAttentionEventsPerSession"
+        );
+    }
+
+    private String serializePolicy(
+            AutoParticipantV3PolicyScheduleRequest request,
+            String reason
+    ) {
+        LinkedHashMap<String, Object> policy = new LinkedHashMap<>();
+        policy.put("model", "V3");
+        policy.put("executionIntercept", request.executionIntercept());
+        policy.put("signalSensitivity", request.signalSensitivity());
+        policy.put("fatigueSensitivity", request.fatigueSensitivity());
+        policy.put("fatigueHalfLifeSeconds", request.fatigueHalfLifeSeconds());
+        policy.put("reentryTauSeconds", request.reentryTauSeconds());
+        policy.put("ordinaryQuantityGamma", request.ordinaryQuantityGamma());
+        policy.put("rareLargeOrderProbability", request.rareLargeOrderProbability());
+        policy.put("flowCalibrationStage", request.flowCalibrationStage());
+        policy.put("voluntaryAttentionScale", request.voluntaryAttentionScale());
+        policy.put("executionInterceptOffset", request.executionInterceptOffset());
+        policy.put("profileFollowThroughScale", request.profileFollowThroughScale());
+        policy.put("ordinaryChildNotionalRate", request.ordinaryChildNotionalRate());
+        policy.put("rareChildNotionalRate", request.rareChildNotionalRate());
+        policy.put(
+                "maxAttentionEventsPerSession",
+                request.maxAttentionEventsPerSession()
+        );
+        policy.put("changeReason", reason);
+        try {
+            return objectMapper.writeValueAsString(policy);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException(
+                    "V3 policy snapshot serialization failed",
+                    exception
+            );
+        }
+    }
+
+    private void requireFinite(double value, String field) {
+        if (!Double.isFinite(value)) {
+            throw StockException.badRequest(field + " must be finite");
+        }
+    }
+
+    private void requirePositive(double value, String field) {
+        if (!Double.isFinite(value) || value <= 0.0) {
+            throw StockException.badRequest(field + " must be positive");
+        }
+    }
+
+    private void requireRange(
+            double value,
+            double minimum,
+            double maximum,
+            String field
+    ) {
+        if (!Double.isFinite(value) || value < minimum || value > maximum) {
+            throw StockException.badRequest(
+                    field + " must be between " + minimum + " and " + maximum
+            );
+        }
     }
 }

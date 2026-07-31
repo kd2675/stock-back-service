@@ -120,6 +120,7 @@ class StockBackApiSurfaceContractTest {
             "PATCH /api/stock/v1/markets/auto-market/participants/{userKey}",
             "DELETE /api/stock/v1/markets/auto-market/participants/{userKey}",
             "POST /api/stock/v1/markets/auto-market/participants/{userKey}/cash-adjustments",
+            "POST /api/stock/v1/markets/auto-market/v3/policies/scheduled",
             "PATCH /api/stock/v1/markets/auto-market/participants/{userKey}/symbols/{symbol}"
     );
 
