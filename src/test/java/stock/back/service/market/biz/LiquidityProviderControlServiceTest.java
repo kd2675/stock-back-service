@@ -21,6 +21,7 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import stock.back.service.common.exception.StockException;
+import stock.back.service.market.vo.LiquidityProviderCashAdjustmentRequest;
 import stock.back.service.market.vo.LiquidityProviderPolicyUpdateRequest;
 import stock.back.service.market.vo.LiquidityProviderStatusChangeRequest;
 import web.common.core.simulation.SimulationClockSnapshot;
@@ -40,6 +41,7 @@ class LiquidityProviderControlServiceTest {
     private TransactionTemplate transactionTemplate;
     private MarketLedgerFreezeGuard freezeGuard;
     private SimulationClockService simulationClockService;
+    private LiquidityProviderCashAdjustmentService cashAdjustmentService;
     private LiquidityProviderControlService service;
 
     @BeforeEach
@@ -59,6 +61,7 @@ class LiquidityProviderControlServiceTest {
 
         simulationClockService = mock(SimulationClockService.class);
         when(simulationClockService.currentSnapshot()).thenReturn(clockSnapshot(PRE_OPEN));
+        when(simulationClockService.currentMarketDateTime()).thenReturn(PRE_OPEN);
         SimulationMarketSessionService marketSessionService =
                 new SimulationMarketSessionService(simulationClockService, "06:00", "18:00");
         freezeGuard = mock(MarketLedgerFreezeGuard.class);
@@ -70,6 +73,9 @@ class LiquidityProviderControlServiceTest {
         )).thenReturn(BUSINESS_DATE);
         when(freezeGuard.acquireJdbcMutationPermit(
                 "liquidity-provider resume"
+        )).thenReturn(BUSINESS_DATE);
+        when(freezeGuard.acquireJdbcMutationPermit(
+                "liquidity-provider cash adjustment"
         )).thenReturn(BUSINESS_DATE);
         MarketRoleActivationDateService activationDateService =
                 mock(MarketRoleActivationDateService.class);
@@ -86,7 +92,93 @@ class LiquidityProviderControlServiceTest {
                 activationDateService,
                 new MarketRoleOrderCleanupService(jdbcTemplate)
         );
+        cashAdjustmentService = new LiquidityProviderCashAdjustmentService(
+                jdbcTemplate,
+                simulationClockService,
+                freezeGuard
+        );
         seedMandate();
+    }
+
+    @Test
+    void adjustCash_activeLiquidityProvider_depositsAndWritesOneLedgerRow() {
+        transactionTemplate.executeWithoutResult(ignored ->
+                cashAdjustmentService.adjustCash(
+                        "demo001",
+                        new LiquidityProviderCashAdjustmentRequest(
+                                "deposit",
+                                new BigDecimal("1000.00")
+                        ),
+                        "stock-admin"
+                )
+        );
+
+        assertThat(jdbcTemplate.queryForObject(
+                "select cash_balance from stock_account where id = 101",
+                BigDecimal.class
+        )).isEqualByComparingTo("500000.00");
+        assertThat(jdbcTemplate.queryForMap(
+                """
+                select flow_type, amount, reason, created_by
+                  from stock_account_cash_flow
+                 where account_id = 101
+                """
+        )).containsEntry("flow_type", "DEPOSIT")
+                .containsEntry("amount", new BigDecimal("1000.00"))
+                .containsEntry("reason", "ADMIN_DEPOSIT")
+                .containsEntry("created_by", "stock-admin");
+    }
+
+    @Test
+    void adjustCash_insufficientWithdrawal_rejectsWithoutLedgerMutation() {
+        assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(ignored ->
+                cashAdjustmentService.adjustCash(
+                        "DEMO001",
+                        new LiquidityProviderCashAdjustmentRequest(
+                                "WITHDRAW",
+                                new BigDecimal("500000.00")
+                        ),
+                        "stock-admin"
+                )
+        )).isInstanceOf(StockException.class)
+                .hasMessageContaining("insufficient");
+
+        assertThat(jdbcTemplate.queryForObject(
+                "select cash_balance from stock_account where id = 101",
+                BigDecimal.class
+        )).isEqualByComparingTo("499000.00");
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from stock_account_cash_flow where account_id = 101",
+                Integer.class
+        )).isZero();
+    }
+
+    @Test
+    void adjustCash_roleIdentityDrift_rejectsWithoutLedgerMutation() {
+        jdbcTemplate.update(
+                """
+                update stock_account
+                   set self_trade_group_id = 'ACCOUNT:101'
+                 where id = 101
+                """
+        );
+
+        assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(ignored ->
+                cashAdjustmentService.adjustCash(
+                        "DEMO001",
+                        new LiquidityProviderCashAdjustmentRequest(
+                                "DEPOSIT",
+                                new BigDecimal("1000.00")
+                        ),
+                        "stock-admin"
+                )
+        )).isInstanceOf(StockException.class)
+                .hasMessageContaining("identity is not valid");
+
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from stock_account_cash_flow where account_id = 101",
+                Integer.class
+        )).isZero();
     }
 
     @Test
@@ -308,7 +400,7 @@ class LiquidityProviderControlServiceTest {
                         new BigDecimal("0.005000"),
                         5,
                         new BigDecimal("0.080000"),
-                        new BigDecimal("0.080000"),
+                        new BigDecimal("0.800000"),
                         new BigDecimal("2.0000"),
                         1_200L,
                         300L,
@@ -320,6 +412,7 @@ class LiquidityProviderControlServiceTest {
                         600,
                         30,
                         new BigDecimal("5000.00"),
+                        false,
                         "재고 밴드 조정"
                 );
 
@@ -372,7 +465,9 @@ class LiquidityProviderControlServiceTest {
                    and status = 'SCHEDULED'
                 """,
                 String.class
-        )).contains("\"referenceDailyVolume\":30000");
+        )).contains("\"referenceDailyVolume\":30000")
+                .contains("\"dailyExecutionParticipationRate\":0.800000")
+                .contains("\"passiveOnly\":false");
         assertThat(jdbcTemplate.queryForMap(
                 """
                 select submitted_buy_quantity, executed_buy_quantity,
@@ -407,6 +502,7 @@ class LiquidityProviderControlServiceTest {
                         1_200L, 300L, 4, 5, 1,
                         60, 3, 600, 30,
                         new BigDecimal("5000.00"),
+                        null,
                         "첫 예약"
                 );
         transactionTemplate.executeWithoutResult(ignored ->
@@ -425,6 +521,7 @@ class LiquidityProviderControlServiceTest {
                         900L, 250L, 3, 4, 1,
                         90, 4, 900, 45,
                         new BigDecimal("4000.00"),
+                        null,
                         "예약 교체"
                 );
 
@@ -480,6 +577,7 @@ class LiquidityProviderControlServiceTest {
                         1_200L, 300L, 4, 5, 1,
                         60, 3, 600, 30,
                         new BigDecimal("5000.00"),
+                        null,
                         "다음 장 정책"
                 );
         transactionTemplate.executeWithoutResult(ignored ->
@@ -568,7 +666,7 @@ class LiquidityProviderControlServiceTest {
                     id, user_key, account_code, status, participant_category,
                     self_trade_group_id, cash_balance, created_at, updated_at
                 ) values (
-                    101, 'lp-demo001', 'LP-DEMO001', 'ACTIVE',
+                    101, 'stock-liquidity-provider-demo001', 'LP-DEMO001', 'ACTIVE',
                     'LIQUIDITY_PROVIDER', 'LP:ONE', 499000, ?, ?
                 )
                 """,

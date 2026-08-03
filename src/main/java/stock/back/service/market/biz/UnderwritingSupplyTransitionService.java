@@ -8,6 +8,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,12 +24,17 @@ import web.common.core.simulation.SimulationClockSnapshot;
 @Service
 public class UnderwritingSupplyTransitionService {
 
-    static final BigDecimal DEFAULT_SUPPLY_RATE = new BigDecimal("0.100000");
-    static final BigDecimal MIN_SUPPLY_RATE = new BigDecimal("0.010000");
-    static final BigDecimal MAX_SUPPLY_RATE = new BigDecimal("0.250000");
+    static final String DISTRIBUTION_CHECKPOINT_PRESET =
+            "DISTRIBUTED_TRADABLE_SHARE_CHECKPOINT_V1";
+    static final List<BigDecimal> DISTRIBUTION_CHECKPOINTS = List.of(
+            new BigDecimal("0.050000"),
+            new BigDecimal("0.100000"),
+            new BigDecimal("0.250000"),
+            new BigDecimal("0.500000"),
+            new BigDecimal("0.750000"),
+            new BigDecimal("1.000000")
+    );
     static final int DEFAULT_DURATION_DAYS = 20;
-    static final int MIN_DURATION_DAYS = 1;
-    static final int MAX_DURATION_DAYS = 60;
 
     private final JdbcTemplate jdbcTemplate;
     private final JdbcClient jdbcClient;
@@ -37,6 +43,7 @@ public class UnderwritingSupplyTransitionService {
     private final MarketLedgerFreezeGuard marketLedgerFreezeGuard;
     private final MarketRoleActivationDateService activationDateService;
     private final MarketRoleOrderCleanupService marketRoleOrderCleanupService;
+    private final MarketReferenceVolumeResolver marketReferenceVolumeResolver;
 
     public UnderwritingSupplyTransitionService(
             JdbcTemplate jdbcTemplate,
@@ -44,7 +51,8 @@ public class UnderwritingSupplyTransitionService {
             SimulationClockService simulationClockService,
             MarketLedgerFreezeGuard marketLedgerFreezeGuard,
             MarketRoleActivationDateService activationDateService,
-            MarketRoleOrderCleanupService marketRoleOrderCleanupService
+            MarketRoleOrderCleanupService marketRoleOrderCleanupService,
+            MarketReferenceVolumeResolver marketReferenceVolumeResolver
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.jdbcClient = JdbcClient.create(jdbcTemplate);
@@ -53,13 +61,14 @@ public class UnderwritingSupplyTransitionService {
         this.marketLedgerFreezeGuard = marketLedgerFreezeGuard;
         this.activationDateService = activationDateService;
         this.marketRoleOrderCleanupService = marketRoleOrderCleanupService;
+        this.marketReferenceVolumeResolver = marketReferenceVolumeResolver;
     }
 
     @Transactional(transactionManager = "pubJdbcTransactionManager")
     public void activate(
             long contractId,
             UnderwritingSupplyActivationRequest request,
-        String changedBy
+            String changedBy
     ) {
         requirePositiveContractId(contractId);
         LocalDate activeBusinessDate = marketLedgerFreezeGuard.acquireJdbcMutationPermit(
@@ -72,6 +81,7 @@ public class UnderwritingSupplyTransitionService {
         );
 
         ContractTarget target = lockContract(contractId);
+        requireNoManualLiquidityDistributionPlan(target.symbol());
         if ("STABILIZING".equals(target.status())) {
             return;
         }
@@ -90,8 +100,18 @@ public class UnderwritingSupplyTransitionService {
             );
         }
 
-        BigDecimal supplyRate = normalizedSupplyRate(request);
-        int durationDays = normalizedDurationDays(request);
+        BigDecimal targetDistributedShareRate =
+                normalizedTargetDistributedShareRate(
+                        request,
+                        target.currentTradableShares(),
+                        role.holdingQuantity()
+                );
+        long requiredCheckpointQuantity = requiredCheckpointQuantity(
+                target.currentTradableShares(),
+                role.holdingQuantity(),
+                targetDistributedShareRate
+        );
+        SupplyCapacity supplyCapacity = resolveSupplyCapacity(target);
         long availableQuantity = Math.max(
                 0L,
                 role.holdingQuantity() - role.reservedQuantity()
@@ -114,11 +134,13 @@ public class UnderwritingSupplyTransitionService {
                 nextPolicyVersion,
                 effectiveBusinessDate,
                 "STABILIZING",
-                supplyRate,
-                durationDays,
+                targetDistributedShareRate,
+                DEFAULT_DURATION_DAYS,
+                requiredCheckpointQuantity,
+                supplyCapacity,
                 normalizeReason(
                         request == null ? null : request.changeReason(),
-                        "Schedule finite passive issue-underwriter supply for the next opening"
+                        "Schedule the next distributed-tradable-share checkpoint"
                 ),
                 normalizeChangedBy(changedBy),
                 now
@@ -201,15 +223,21 @@ public class UnderwritingSupplyTransitionService {
     private ContractTarget lockContract(long contractId) {
         return jdbcClient.sql(
                         """
-                        select id, contract_code, symbol, participant_id, account_id,
-                               total_issue_quantity, tradable_allocation_quantity,
-                               locked_allocation_quantity, external_allocation_quantity,
-                               underwritten_quantity, issue_price,
-                               stabilization_quantity_limit,
-                               stabilization_amount_limit,
-                               status, policy_version
-                          from stock_underwriting_contract
-                         where id = :contractId
+                        select contract.id, contract.contract_code, contract.symbol,
+                               contract.participant_id, contract.account_id,
+                               contract.total_issue_quantity,
+                               contract.tradable_allocation_quantity,
+                               contract.locked_allocation_quantity,
+                               contract.external_allocation_quantity,
+                               contract.underwritten_quantity, contract.issue_price,
+                               contract.stabilization_quantity_limit,
+                               contract.stabilization_amount_limit,
+                               contract.status, contract.policy_version,
+                               instrument.tradable_shares
+                          from stock_underwriting_contract contract
+                          join stock_order_book_instrument instrument
+                            on instrument.symbol = contract.symbol
+                         where contract.id = :contractId
                          for update
                         """
                 )
@@ -226,6 +254,7 @@ public class UnderwritingSupplyTransitionService {
                         rs.getLong("external_allocation_quantity"),
                         rs.getLong("underwritten_quantity"),
                         rs.getBigDecimal("issue_price"),
+                        rs.getLong("tradable_shares"),
                         rs.getLong("stabilization_quantity_limit"),
                         rs.getBigDecimal("stabilization_amount_limit"),
                         rs.getString("status"),
@@ -235,6 +264,28 @@ public class UnderwritingSupplyTransitionService {
                 .orElseThrow(() -> StockException.notFound(
                         "Unknown underwriting contract: " + contractId
                 ));
+    }
+
+    private void requireNoManualLiquidityDistributionPlan(String symbol) {
+        long count = jdbcClient.sql(
+                        """
+                        select count(*)
+                          from stock_scaled_market_liquidity_distribution_plan
+                         where symbol = :symbol
+                           and source_participant_category =
+                               'MANUAL_PARTICIPANT'
+                           and status in ('DRAFT', 'SCHEDULED', 'ACTIVE')
+                        """
+                )
+                .param("symbol", symbol)
+                .query(Long.class)
+                .single();
+        if (count != 0L) {
+            throw StockException.conflict(
+                    "Issue-underwriter checkpoint cannot overlap an open "
+                            + "manual liquidity distribution plan"
+            );
+        }
     }
 
     private RoleSnapshot lockRoleSnapshot(
@@ -469,23 +520,6 @@ public class UnderwritingSupplyTransitionService {
         }
     }
 
-    private SupplyUsage findSupplyUsage(long contractId) {
-        return jdbcClient.sql(
-                        """
-                        select coalesce(sum(submitted_quantity), 0) as submitted_quantity,
-                               coalesce(sum(submitted_amount), 0) as submitted_amount
-                          from stock_underwriting_daily_supply_state
-                         where underwriting_contract_id = :contractId
-                        """
-                )
-                .param("contractId", contractId)
-                .query((rs, rowNum) -> new SupplyUsage(
-                        rs.getLong("submitted_quantity"),
-                        rs.getBigDecimal("submitted_amount")
-                ))
-                .single();
-    }
-
     private void markDailyStateSuspended(
             long contractId,
             LocalDate simulationTradeDate,
@@ -518,8 +552,10 @@ public class UnderwritingSupplyTransitionService {
             long version,
             LocalDate effectiveBusinessDate,
             String targetStatus,
-            BigDecimal supplyRate,
+            BigDecimal targetDistributedShareRate,
             int durationDays,
+            long requiredCheckpointQuantity,
+            SupplyCapacity supplyCapacity,
             String reason,
             String changedBy,
             LocalDateTime now
@@ -527,8 +563,10 @@ public class UnderwritingSupplyTransitionService {
         String configJson = scheduledPolicyConfigJson(
                 target,
                 targetStatus,
-                supplyRate,
-                durationDays
+                targetDistributedShareRate,
+                durationDays,
+                requiredCheckpointQuantity,
+                supplyCapacity
         );
         ScheduledPolicy scheduledPolicy = jdbcClient.sql(
                         """
@@ -604,18 +642,43 @@ public class UnderwritingSupplyTransitionService {
     private String scheduledPolicyConfigJson(
             ContractTarget target,
             String targetStatus,
-            BigDecimal supplyRate,
-            int durationDays
+            BigDecimal targetDistributedShareRate,
+            int durationDays,
+            long requiredCheckpointQuantity,
+            SupplyCapacity supplyCapacity
     ) {
         Map<String, Object> config = new LinkedHashMap<>();
-        config.put("preset", "INDEPENDENT_PASSIVE_UNDERWRITER_SUPPLY_V1");
+        config.put("preset", DISTRIBUTION_CHECKPOINT_PRESET);
         config.put("activationAction", "ACTIVATE_SUPPLY");
         config.put("targetStatus", targetStatus);
         config.put("contractId", target.contractId());
         config.put("contractCode", target.contractCode());
         config.put("symbol", target.symbol());
-        config.put("supplyRate", supplyRate);
+        config.put(
+                "targetDistributedTradableShareRate",
+                targetDistributedShareRate
+        );
         config.put("durationDays", durationDays);
+        config.put(
+                "capacityReferenceDailyVolume",
+                supplyCapacity.referenceDailyVolume()
+        );
+        config.put(
+                "capacityReferenceVolumeSource",
+                supplyCapacity.source()
+        );
+        config.put(
+                "capacityReferenceContractVersion",
+                supplyCapacity.contractVersion()
+        );
+        config.put(
+                "requiredCheckpointQuantity",
+                requiredCheckpointQuantity
+        );
+        config.put(
+                "minimumDailySubmissionQuantity",
+                divideCeiling(requiredCheckpointQuantity, durationDays)
+        );
         config.put("sellOnly", true);
         config.put("passiveOnly", true);
         config.put("cancellationRefundsSubmissionBudget", false);
@@ -646,7 +709,7 @@ public class UnderwritingSupplyTransitionService {
             long version,
             LocalDate effectiveBusinessDate,
             String status,
-            BigDecimal supplyRate,
+            BigDecimal targetDistributedShareRate,
             Integer durationDays,
             long quantityLimit,
             BigDecimal amountLimit,
@@ -656,12 +719,15 @@ public class UnderwritingSupplyTransitionService {
     ) {
         retireExistingPolicyVersions(target.contractCode(), now);
         Map<String, Object> config = new LinkedHashMap<>();
-        config.put("preset", "INDEPENDENT_PASSIVE_UNDERWRITER_SUPPLY_V1");
+        config.put("preset", DISTRIBUTION_CHECKPOINT_PRESET);
         config.put("contractId", target.contractId());
         config.put("contractCode", target.contractCode());
         config.put("symbol", target.symbol());
         config.put("status", status);
-        config.put("supplyRate", supplyRate);
+        config.put(
+                "targetDistributedTradableShareRate",
+                targetDistributedShareRate
+        );
         config.put("durationDays", durationDays);
         config.put("quantityLimit", quantityLimit);
         config.put("amountLimit", amountLimit);
@@ -720,29 +786,170 @@ public class UnderwritingSupplyTransitionService {
         );
     }
 
-    private BigDecimal normalizedSupplyRate(UnderwritingSupplyActivationRequest request) {
-        BigDecimal value = request == null || request.supplyRate() == null
-                ? DEFAULT_SUPPLY_RATE
-                : request.supplyRate();
-        if (value.compareTo(MIN_SUPPLY_RATE) < 0
-                || value.compareTo(MAX_SUPPLY_RATE) > 0) {
-            throw StockException.badRequest(
-                    "Issue-underwriter supply rate must be between 0.01 and 0.25"
+    private BigDecimal normalizedTargetDistributedShareRate(
+            UnderwritingSupplyActivationRequest request,
+            long tradableShares,
+            long underwriterHolding
+    ) {
+        if (tradableShares <= 0L
+                || underwriterHolding < 0L
+                || underwriterHolding > tradableShares) {
+            throw StockException.conflict(
+                    "Issue-underwriter distributed-share baseline is invalid"
             );
         }
-        return value.setScale(6, RoundingMode.HALF_UP);
+        long distributedQuantity = tradableShares - underwriterHolding;
+        BigDecimal currentRate = BigDecimal.valueOf(distributedQuantity)
+                .divide(
+                        BigDecimal.valueOf(tradableShares),
+                        8,
+                        RoundingMode.HALF_UP
+                );
+        BigDecimal nextCheckpoint = DISTRIBUTION_CHECKPOINTS.stream()
+                .filter(checkpoint -> checkpoint.compareTo(currentRate) > 0)
+                .findFirst()
+                .orElseThrow(() -> StockException.conflict(
+                        "Issue-underwriter tradable inventory is already fully distributed"
+                ));
+        BigDecimal requestedRate = request == null
+                || request.targetDistributedTradableShareRate() == null
+                ? nextCheckpoint
+                : request.targetDistributedTradableShareRate()
+                .setScale(6, RoundingMode.HALF_UP);
+        boolean knownCheckpoint = DISTRIBUTION_CHECKPOINTS.stream()
+                .anyMatch(checkpoint -> checkpoint.compareTo(requestedRate) == 0);
+        if (!knownCheckpoint) {
+            throw StockException.badRequest(
+                    "Distributed tradable share rate must be one of "
+                            + "0.05, 0.10, 0.25, 0.50, 0.75, or 1.00"
+            );
+        }
+        if (requestedRate.compareTo(nextCheckpoint) != 0) {
+            throw StockException.badRequest(
+                    "The next distributed tradable share checkpoint is "
+                            + nextCheckpoint.toPlainString()
+            );
+        }
+        return requestedRate;
     }
 
-    private int normalizedDurationDays(UnderwritingSupplyActivationRequest request) {
-        int value = request == null || request.durationDays() == null
-                ? DEFAULT_DURATION_DAYS
-                : request.durationDays();
-        if (value < MIN_DURATION_DAYS || value > MAX_DURATION_DAYS) {
-            throw StockException.badRequest(
-                    "Issue-underwriter supply duration must be between 1 and 60 days"
+    private long requiredCheckpointQuantity(
+            long tradableShares,
+            long underwriterHolding,
+            BigDecimal targetDistributedShareRate
+    ) {
+        long distributedQuantity = Math.subtractExact(
+                tradableShares,
+                underwriterHolding
+        );
+        long targetDistributedQuantity = BigDecimal.valueOf(tradableShares)
+                .multiply(targetDistributedShareRate)
+                .setScale(0, RoundingMode.CEILING)
+                .longValueExact();
+        long required = Math.subtractExact(
+                targetDistributedQuantity,
+                distributedQuantity
+        );
+        if (required <= 0L || required > underwriterHolding) {
+            throw StockException.conflict(
+                    "Issue-underwriter checkpoint quantity is invalid"
             );
         }
-        return value;
+        return required;
+    }
+
+    private SupplyCapacity resolveSupplyCapacity(ContractTarget target) {
+        List<DraftTargetCapacity> draftTargets = jdbcClient.sql(
+                        """
+                        select contract.contract_version,
+                               contract.baseline_close_run_id,
+                               target.target_daily_volume,
+                               target.lifecycle_status,
+                               target.pre_rebase_issued_shares,
+                               target.pre_rebase_tradable_shares,
+                               instrument.issued_shares,
+                               instrument.tradable_shares,
+                               baseline.issued_shares as baseline_issued_shares,
+                               baseline.tradable_shares as baseline_tradable_shares
+                          from stock_scaled_market_contract contract
+                          join stock_scaled_market_symbol_target target
+                            on target.contract_version =
+                               contract.contract_version
+                          join stock_order_book_instrument instrument
+                            on instrument.symbol = target.symbol
+                          left join stock_order_book_daily_snapshot baseline
+                            on baseline.close_run_id =
+                               contract.baseline_close_run_id
+                           and baseline.symbol = target.symbol
+                         where contract.status = 'DRAFT'
+                           and target.symbol = :symbol
+                         order by contract.contract_version
+                         for update
+                        """
+                )
+                .param("symbol", target.symbol())
+                .query((rs, rowNum) -> new DraftTargetCapacity(
+                        rs.getLong("contract_version"),
+                        rs.getObject("baseline_close_run_id", Long.class),
+                        rs.getLong("target_daily_volume"),
+                        rs.getString("lifecycle_status"),
+                        rs.getObject("pre_rebase_issued_shares", Long.class),
+                        rs.getObject("pre_rebase_tradable_shares", Long.class),
+                        rs.getLong("issued_shares"),
+                        rs.getLong("tradable_shares"),
+                        rs.getObject("baseline_issued_shares", Long.class),
+                        rs.getObject("baseline_tradable_shares", Long.class)
+                ))
+                .list();
+        if (draftTargets.size() > 1) {
+            throw StockException.conflict(
+                    "More than one DRAFT scaled-market target supplies "
+                            + "underwriting capacity for " + target.symbol()
+            );
+        }
+        if (!draftTargets.isEmpty()) {
+            DraftTargetCapacity draft = draftTargets.getFirst();
+            if (!draft.isEligibleSource()) {
+                throw StockException.conflict(
+                        "DRAFT scaled-market underwriting capacity source "
+                                + "does not match the current share structure: "
+                                + target.symbol()
+                );
+            }
+            return new SupplyCapacity(
+                    draft.targetDailyVolume(),
+                    "SCALED_MARKET_DRAFT_TARGET",
+                    draft.contractVersion()
+            );
+        }
+
+        MarketReferenceVolumeResolver.Resolution fallback =
+                marketReferenceVolumeResolver.resolve(List.of(
+                        new MarketReferenceVolumeResolver.SymbolFloat(
+                                target.symbol(),
+                                target.currentTradableShares()
+                        )
+                )).get(target.symbol());
+        if (fallback == null || fallback.referenceDailyVolume() <= 0L) {
+            throw StockException.conflict(
+                    "Issue-underwriter reference volume is unavailable: "
+                            + target.symbol()
+            );
+        }
+        return new SupplyCapacity(
+                fallback.referenceDailyVolume(),
+                fallback.source(),
+                null
+        );
+    }
+
+    private long divideCeiling(long quantity, int divisor) {
+        if (quantity <= 0L || divisor <= 0) {
+            throw new IllegalArgumentException(
+                    "Positive quantity and divisor are required"
+            );
+        }
+        return Math.addExact(quantity, divisor - 1L) / divisor;
     }
 
     private String normalizeReason(String value, String fallback) {
@@ -785,11 +992,63 @@ public class UnderwritingSupplyTransitionService {
             long externalAllocationQuantity,
             long underwrittenQuantity,
             BigDecimal issuePrice,
+            long currentTradableShares,
             long stabilizationQuantityLimit,
             BigDecimal stabilizationAmountLimit,
             String status,
             long policyVersion
     ) {
+    }
+
+    private record SupplyCapacity(
+            long referenceDailyVolume,
+            String source,
+            Long contractVersion
+    ) {
+        SupplyCapacity {
+            if (referenceDailyVolume <= 0L
+                    || source == null
+                    || source.isBlank()
+                    || contractVersion != null && contractVersion <= 0L) {
+                throw new IllegalArgumentException(
+                        "Issue-underwriter supply capacity is invalid"
+                );
+            }
+        }
+    }
+
+    private record DraftTargetCapacity(
+            long contractVersion,
+            Long baselineCloseRunId,
+            long targetDailyVolume,
+            String lifecycleStatus,
+            Long preRebaseIssuedShares,
+            Long preRebaseTradableShares,
+            long currentIssuedShares,
+            long currentTradableShares,
+            Long baselineIssuedShares,
+            Long baselineTradableShares
+    ) {
+        boolean isEligibleSource() {
+            boolean lifecycleEligible =
+                    "STRESS".equals(lifecycleStatus)
+                            || "PREPARING".equals(lifecycleStatus);
+            boolean baselineMatches = baselineCloseRunId != null
+                    && baselineIssuedShares != null
+                    && baselineTradableShares != null
+                    && baselineIssuedShares == currentIssuedShares
+                    && baselineTradableShares == currentTradableShares;
+            boolean preparationSourceMatches =
+                    preRebaseIssuedShares != null
+                            && preRebaseTradableShares != null
+                            && preRebaseIssuedShares == currentIssuedShares
+                            && preRebaseTradableShares
+                            == currentTradableShares;
+            return contractVersion > 0L
+                    && targetDailyVolume > 0L
+                    && lifecycleEligible
+                    && (baselineMatches || preparationSourceMatches);
+        }
     }
 
     private record RoleSnapshot(
@@ -810,9 +1069,6 @@ public class UnderwritingSupplyTransitionService {
             long openContractOrderCount,
             LocalDate businessDate
     ) {
-    }
-
-    private record SupplyUsage(long submittedQuantity, BigDecimal submittedAmount) {
     }
 
     private record ScheduledPolicy(long id, long version) {

@@ -56,8 +56,32 @@ class StockBackAuthorizationBoundaryTest {
         ensureExecutionAccountDaySummaryTable();
         ensureAutoParticipantBehaviorStateTables();
         ensureMarketRoleTables();
+        ensureScaledMarketListingStagingTables();
         cleanAdminMarketTestData();
         ensureDefaultVirtualMarketData();
+    }
+
+    private void ensureScaledMarketListingStagingTables() {
+        jdbcTemplate.execute("""
+                create table if not exists stock_scaled_market_contract (
+                    contract_version bigint primary key,
+                    reference_market varchar(40) not null,
+                    status varchar(20) not null
+                )
+                """);
+        jdbcTemplate.execute("""
+                create table if not exists stock_scaled_market_symbol_target (
+                    contract_version bigint not null,
+                    symbol varchar(20) not null,
+                    lifecycle_status varchar(20) not null,
+                    distributed_tradable_share_rate decimal(12, 8) not null,
+                    activation_business_date date null,
+                    pre_rebase_issued_shares bigint null,
+                    pre_rebase_tradable_shares bigint null,
+                    pre_rebase_reference_price decimal(19, 2) null,
+                    primary key (contract_version, symbol)
+                )
+                """);
     }
 
     private void ensureExecutionAccountDaySummaryTable() {

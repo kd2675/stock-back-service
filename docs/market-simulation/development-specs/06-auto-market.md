@@ -7,8 +7,12 @@
 ## 관련 코드
 
 - `stock-batch-service/src/main/java/stock/batch/service/automarket/biz/AutoMarketService.java`
-- `stock-batch-service/src/main/java/stock/batch/service/automarket/profile/AutoProfileBehavior.java`
-- `stock-batch-service/src/main/java/stock/batch/service/automarket/profile/*Behavior.java`
+- `stock-batch-service/src/main/java/stock/batch/service/automarket/v4/AutoParticipantV4Kernel.java`
+- `stock-batch-service/src/main/java/stock/batch/service/automarket/v4/profile/V4ProfileBehavior.java`
+- `stock-batch-service/src/main/java/stock/batch/service/automarket/v4/profile/*V4Behavior.java`
+- `stock-batch-service/src/main/java/stock/batch/service/automarket/v4/human/**/*.java`
+- `stock-batch-service/src/main/java/stock/batch/service/marketclose/biz/AutoParticipantV4CalibrationSnapshotService.java`
+- `stock-back-service/src/main/java/stock/back/service/market/biz/AutoParticipantV4CalibrationService.java`
 - `stock-batch-service/src/main/java/stock/batch/service/scheduler/AutoMarketScheduler.java`
 - `stock-batch-service/src/main/java/stock/batch/service/common/biz/StockBatchJobService.java`
 - `stock-back-service/src/main/java/stock/back/service/market/biz/MarketService.java`
@@ -25,11 +29,14 @@
 6. 각 압력은 가격·자산 선호·변동성·유동성·체결 공격성 -100~100이며, 관리자 편향을 최빈값으로 쓰는 삼각분포에서 추출한다.
 7. 주 압력 70%와 보조 압력 30%를 항목별로 합성한다.
 8. 참여자별-종목별 주문 활동 강도와 최신 활성 평가 보고서 점수, 프로필 정책을 함께 읽는다. 명시 강도가 없으면 5를 쓰며 보고서 점수는 활동 강도를 바꾸지 않는다.
-9. 거래일별 V3 잠재 상태와 프로필별 빈도가 반영된 자발적 관심, 프로필 자체의 보유·마감·자산배분 평가, 목표형 주문 만료 후 재평가를 독립 시계로 관리한다. `next_run_at`은 세 시계의 최솟값이며, 자발적 관심에서는 확률적으로 한 종목만 고른다.
-10. `profile_type`에 맞는 `AutoProfileBehavior`가 BUY/SELL/HOLD와 주문 성격을 결정한다. 손절·보유기간·마감 매도도 프로필 평가 결과이며 별도 강제 주문원은 두지 않는다. 목표형 주문이 부분체결 후 만료되면 자동참여자 전용 재시도 큐가 원주문 종목을 보존해 같은 종목을 다시 평가하고, 조건이 더는 유효하지 않으면 HOLD할 수 있다.
+9. 거래일별 V4 잠재 상태와 프로필별 빈도가 반영된 자발적 관심, 프로필 자체의 보유·마감·자산배분 평가, 목표형 주문 만료 후 재평가를 독립 시계로 관리한다. `next_run_at`은 세 시계의 최솟값이며, 자발적 관심에서는 확률적으로 한 종목만 고른다.
+10. `profile_type`에 맞는 `V4ProfileBehavior`가 필요한 `HumanThoughtModule`만 조합해 BUY/SELL/HOLD와 주문 성격을 결정한다. 손절·보유기간·마감 매도도 프로필 평가 결과이며 별도 강제 주문원은 두지 않는다. 목표형 주문이 부분체결 후 만료되면 자동참여자 전용 재시도 큐가 원주문 종목을 보존해 같은 종목을 다시 평가하고, 조건이 더는 유효하지 않으면 HOLD할 수 있다.
 11. 프로필 수량 성향을 먼저 반영하고 현금·수수료·가용 보유·미체결 예약·종목 주문상한·목적성 예산 불변조건 안에서 자발 주문만 소액 편향 분포로 수량을 추첨한다. 목표 조정·포지션 종료는 안전 최댓값을 사용한다. 공통 ADV·호가잔량·회전율·주문압력 통제는 적용하지 않으며 관심 이벤트는 최대 한 주문만 만든다.
-12. 현재가, 전일종가, 최우선 호가와 시장별 동적 호가단위로 방향성 지정가를 만든다. 포지션 종료 주문은 프로필이 선택한 종료 사유와 마감 잔여시간에 맞춰 체결 긴급도를 높이고, 패시브 프로필은 이와 무관하게 post-only를 유지한다. `stock_order`에 V3 정책·결정 스냅샷을 저장한 뒤 ready-symbol 큐에 등록하며, 공식 LP의 양방향 호가와 재고 관리는 별도 LP 엔진이 담당한다.
+12. 현재가, 전일종가, 최우선 호가와 시장별 동적 호가단위로 방향성 지정가를 만든다. 포지션 종료 주문은 프로필이 선택한 종료 사유와 마감 잔여시간에 맞춰 체결 긴급도를 높이고, 패시브 프로필은 이와 무관하게 post-only를 유지한다. `stock_order`에 V4 정책·결정·사고 trace 스냅샷을 저장한 뒤 ready-symbol 큐에 등록하며, 공식 LP의 양방향 호가와 재고 관리는 별도 LP 엔진이 담당한다.
 13. 상시 체결 worker가 큐를 받아 주문장 매칭을 시도한다.
+14. 장마감 보고서 Job은 종목 일봉을 모두 만든 뒤 완료일의 목표/실제
+    거래량·거래대금과 V4 metadata 대사를 불변 snapshot으로 한 번
+    저장한다. 관리자 polling과 다음 policy 예약은 이 snapshot만 읽는다.
 
 ## 현재 설정
 
@@ -42,7 +49,22 @@
 - 자동 참여자 입금/회수 이력: `stock_account_cash_flow`
 - 배치 자동 실행 중지/재개 상태는 yml 런타임 토글 설정이 아니라 `stock_batch_job_control.runtime_enabled` DB 행만 기준으로 한다. 행이 없으면 batch 서버가 최초 조회 시 `runtime_enabled=true`로 생성한다.
 - 자동 참여자 주기 입금은 주문 생성 job과 분리된 `auto-participant-cash-flow` job에서 처리한다. 어드민은 stock-back 프록시 API를 통해 batch의 `auto-participant-cash-flow/status`를 조회/변경하고, `auto-participant-cash-flow/run`을 수동 실행한다. `runtime_enabled=false`는 스케줄러 자동 실행을 건너뛰게 하는 운영 제어값이며, 수동 run API는 관리자 명시 실행으로 별도 허용한다.
-- `behavior_model_version`은 `stock_auto_participant_profile_config`에만 저장하며 값은 `V3`만 허용한다. 참여자별 모델 선택과 구형 모델 폴백은 없다. 이미 생성된 주문은 `stock_order.auto_behavior_model_version` 스냅샷으로 생성 당시 의미를 보존한다.
+- 활성 `stock_auto_participant_profile_config.behavior_model_version`은 `V4`만 허용한다. 참여자별 모델 선택과 V3 런타임 폴백은 없다. 이미 생성된 과거 주문은 `stock_order.auto_behavior_model_version`의 `V3` 또는 `V4` 감사 스냅샷으로 생성 당시 의미만 보존한다.
+- 첫 neutral V4 이후의 policy revision은 활성 1/100 시장계약과 같은
+  policy로 완료된 장마감 calibration snapshot이 있어야 한다. 연관된
+  calibration 숫자는 한 revision에서 함께 바꿀 수 있지만 변경값 0개는
+  허용하지 않는다. 목표 미달은 관찰값이지만 구조·reference·정책·metadata,
+  AUTO·LP·기관 역할 건전성, V4 장중 runtime failure는 다음 revision을
+  차단한다.
+- 완료장 계정 대사는 상태 row 수만 보지 않고 실제 V4 reader와 같은
+  `enabled + 미탈퇴 + ACTIVE account + V4 profile` 집합을 일일 상태의
+  account id·user key·profile과 양방향 비교한다. 수가 같아도 다른 계정이
+  대체되면 다음 revision을 차단한다.
+- 실행계정 150명이 15,000명을 대표하는 활성 계약에서는
+  `populationWeight=100`을 표본 주문수량과 대표 코호트의 독립 행동 복원에
+  사용한다. 실제 주문수량은 종목별 목표·pace·현금·보유·BUY/SELL admission
+  잔여량으로 다시 제한하며, 완료장 calibration의 실제 관찰값에는 가중치를
+  다시 곱하지 않는다.
 - stock-batch job 중복 실행 방지는 JVM 메모리 락이 아니라 `stock_batch_job_lock` DB 테이블 기준으로 처리한다. 배치 서버가 여러 대 떠도 같은 job은 하나만 실행되어야 한다.
 - 자동 참여자 심리 프로필: `stock_auto_participant.profile_type`
 - 참여자별-종목별 가동/주문 활동 강도: `stock_auto_participant_symbol_config`
@@ -52,7 +74,7 @@
 
 ## 자동 참여자 프로필
 
-각 프로필은 `stock-batch-service/src/main/java/stock/batch/service/automarket/profile` 아래의 별도 `*Behavior` 클래스로 구현한다. 공통 서비스가 하나의 가중치 공식으로 모든 프로필을 처리하지 않는다. `AbstractAutoProfileBehavior`는 현금/보유 제약, 강한 관리자 override, 기본 활동도 같은 공통 불변식만 제공하고, 프로필별 핵심 판단은 각 behavior 클래스가 override한다.
+각 프로필은 `stock-batch-service/src/main/java/stock/batch/service/automarket/v4/profile` 아래의 별도 `*V4Behavior` 클래스로 구현한다. 공통 서비스가 하나의 가중치 공식으로 모든 프로필을 처리하지 않는다. 사람의 관심·기억·기간·실행·지각·위험·감정 판단은 `v4/human` 아래의 독립 `HumanThoughtModule`로 분리하고 각 프로필은 필요한 모듈만 조합한다. `AbstractV4ProfileBehavior`는 모듈 중복 금지, 사고 trace, veto, 결정 생성 같은 공통 불변식만 제공한다.
 
 | 프로필 | 실제 반영 신호 |
 | --- | --- |
@@ -92,9 +114,9 @@
 - 자동 참여자에게 초기 보유 주식은 지급하지 않는다. 보유는 실제 매수 체결로만 생긴다.
 - 자동 참여자 성향은 항상 주된 기준이다. 평가 보고서는 종목별 최신 관리 신호로만 섞이며, 보고서가 없어도 자동장은 동작한다.
 - 자동 참여자 profile type은 실제 회원 식별 구조를 바꾸지 않고, 같은 `user_key` 기반 자동참여자에 심리/행동 정책만 부여한다.
-- `AutoParticipantProfileType` 값 하나에는 반드시 같은 타입을 반환하는 `*Behavior` 클래스 하나가 있어야 하며, `AutoProfileBehaviorRegistry.createDefault()`에 등록해야 한다.
+- `AutoParticipantProfileType` 값 하나에는 반드시 같은 타입을 반환하는 `*V4Behavior` 클래스 하나가 있어야 하며, `V4ProfileRegistry.createDefault()`에 정확히 한 번 등록해야 한다.
 - `decision_frequency_multiplier`는 자발적 관심 시계의 발생률, 호환 필드명 `orders_per_decision_multiplier`는 프로필이 만든 자발적 결정을 실제 주문으로 이어갈 확률 배율이다. 둘 다 한 이벤트에서 주문 묶음을 만들지는 않으며 일반 이벤트의 자식 주문 수는 최대 1건이다.
-- V3의 가격 모드는 일반 `DIRECTIONAL`과 수동 지정가형 전용 `PASSIVE_POST_ONLY`, 재고 모드는 `SIGNAL_DRIVEN`만 허용한다. post-only는 공식 LP의 양방향 호가·재고 의무·자동 재호가가 아니라 상대 호가를 먹지 않는 단방향 개인 주문이다.
+- V4의 가격 모드는 일반 `DIRECTIONAL`과 수동 지정가형 전용 `PASSIVE_POST_ONLY`, 재고 모드는 `SIGNAL_DRIVEN`만 허용한다. post-only는 공식 LP의 양방향 호가·재고 의무·자동 재호가가 아니라 상대 호가를 먹지 않는 단방향 개인 주문이다.
 - 프로필 설정의 핵심 행동 가중치가 저장되어 있지 않으면 해당 프로필의 기본 심리 성향을 유지한다. 기존 커스텀 설정 행이 있어도 새 행동 가중치가 비어 있으면 기본 성향을 0으로 덮어쓰지 않는다.
 - `PAYDAY_ACCUMULATOR`의 거래 행동과 정기 자금 공급은 별도 계약이다. API는 프로필 행동 가중치와 독립된 `fundingPolicy`의 `recurringDepositAmount`, `recurringDepositIntervalValue`, `recurringDepositIntervalUnit`를 사용한다. 배치는 이 자금 정책으로 `AUTO_PROFILE_RECURRING_DEPOSIT` 현금 유입과 같은 금액의 전용 funding budget을 만들고, 아직 예약·체결되지 않은 가용 예산 안에서만 매수한다. 저장 컬럼 `recurring_deposit_amount`, `recurring_deposit_interval_value`, `recurring_deposit_interval_unit`는 호환을 위해 기존 프로필 설정 테이블에 유지하지만 `ProfilePolicy`의 행동 가중치에는 포함하지 않는다. `recurring_deposit_interval_days`는 기존 일 단위 설정 호환용으로만 유지한다.
 - `DIVIDEND_REINVESTOR`는 `AUTO_PROFILE_RECURRING_DEPOSIT` 월급/정기 현금 유입을 쓰지 않는다. `DIVIDEND_PAYMENT`가 만든 배당 원천 종목별 전용 예산을 주문 예약·체결·취소와 대사하며 남은 금액 안에서만 매수한다.
@@ -138,7 +160,7 @@
 
 ## 검증
 
-- `node scripts/verify-stock-auto-profiles.mjs`: 27개 enum/Behavior/DDL/UI, V3 전체 프로필 등록·결정 범위·동일 시드 재현성, 백엔드/배치 기본 정책을 직접 비교한다.
-- `./gradlew :stock-batch-service:test --tests '*AutoMarketService*' --tests '*AutoProfileV3ContractTest*'`
+- `node scripts/verify-stock-auto-profiles.mjs`: 27개 enum/V4 Behavior/DDL/UI, 전체 프로필 등록·사고 모듈 중복 금지·동일 시드 재현성, 백엔드/배치 기본 정책을 직접 비교한다.
+- `./gradlew :stock-batch-service:test --tests '*AutoMarketService*' --tests '*V4ProfileRegistryContractTest*'`
 - `./gradlew :stock-batch-service:test --tests '*InternalOrderBookExecutionServiceTest*'`
 - `cd stock-front-service && npm run build`

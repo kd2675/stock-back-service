@@ -26,6 +26,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Locale;
 
 @Service
@@ -55,6 +56,7 @@ public class OrderBookInstrumentCommandService {
     private final StockCorporateActionRepository stockCorporateActionRepository;
     private final JdbcTemplate jdbcTemplate;
     private final JdbcClient jdbcClient;
+    private final MarketRoleParticipantResolver marketRoleParticipantResolver;
     private final SimulationClockService simulationClockService;
     private final MarketLedgerFreezeGuard marketLedgerFreezeGuard;
 
@@ -77,6 +79,8 @@ public class OrderBookInstrumentCommandService {
         this.stockCorporateActionRepository = stockCorporateActionRepository;
         this.jdbcTemplate = jdbcTemplate;
         this.jdbcClient = JdbcClient.create(jdbcTemplate);
+        this.marketRoleParticipantResolver =
+                new MarketRoleParticipantResolver(jdbcClient);
         this.simulationClockService = simulationClockService;
         this.marketLedgerFreezeGuard = marketLedgerFreezeGuard;
     }
@@ -111,6 +115,12 @@ public class OrderBookInstrumentCommandService {
         InitialIssueAllocationPlan allocationPlan = resolveInitialIssueAllocation(
                 request.initialIssueAllocation(),
                 request.issuedShares()
+        );
+        requireScaledMarketPreRebaseContract(
+                symbol,
+                market,
+                request,
+                allocationPlan
         );
         BigDecimal tickSize = KoreanStockTickSizePolicy.tickSizeForCurrentPrice(market, request.initialPrice());
         BigDecimal priceLimitRate = request.priceLimitRate() == null ? BigDecimal.valueOf(30) : request.priceLimitRate();
@@ -251,6 +261,107 @@ public class OrderBookInstrumentCommandService {
         );
     }
 
+    private void requireScaledMarketPreRebaseContract(
+            String symbol,
+            String market,
+            OrderBookInstrumentRequest request,
+            InitialIssueAllocationPlan allocationPlan
+    ) {
+        List<ScaledMarketPreRebaseTarget> targets = jdbcClient.sql(
+                        """
+                        select contract.contract_version,
+                               contract.reference_market,
+                               target.lifecycle_status,
+                               target.distributed_tradable_share_rate,
+                               target.activation_business_date,
+                               target.pre_rebase_issued_shares,
+                               target.pre_rebase_tradable_shares,
+                               target.pre_rebase_reference_price
+                          from stock_scaled_market_symbol_target target
+                          join stock_scaled_market_contract contract
+                            on contract.contract_version =
+                               target.contract_version
+                           and contract.status = 'DRAFT'
+                         where target.symbol = ?
+                         order by contract.contract_version
+                         for update
+                        """
+                )
+                .param(symbol)
+                .query((rs, rowNum) -> new ScaledMarketPreRebaseTarget(
+                        rs.getLong("contract_version"),
+                        rs.getString("reference_market"),
+                        rs.getString("lifecycle_status"),
+                        rs.getBigDecimal(
+                                "distributed_tradable_share_rate"
+                        ),
+                        rs.getObject(
+                                "activation_business_date",
+                                LocalDate.class
+                        ),
+                        rs.getObject(
+                                "pre_rebase_issued_shares",
+                                Long.class
+                        ),
+                        rs.getObject(
+                                "pre_rebase_tradable_shares",
+                                Long.class
+                        ),
+                        rs.getBigDecimal(
+                                "pre_rebase_reference_price"
+                        )
+                ))
+                .list();
+        if (targets.isEmpty()) {
+            return;
+        }
+        if (targets.size() != 1) {
+            throw StockException.conflict(
+                    "Exactly one DRAFT scaled-market target may own a "
+                            + "preparation listing: " + symbol
+            );
+        }
+        ScaledMarketPreRebaseTarget target = targets.getFirst();
+        boolean kospiContract = "KOSPI_COMMON".equals(
+                target.referenceMarket()
+        );
+        boolean kospiInstrument = "KOSPI".equals(
+                market.toUpperCase(Locale.ROOT)
+        );
+        boolean lifecycleReady = "PREPARING".equals(
+                target.lifecycleStatus()
+        )
+                && target.distributedTradableShareRate()
+                        .compareTo(BigDecimal.ZERO) == 0
+                && target.activationBusinessDate() == null;
+        boolean structureReady = target.preRebaseIssuedShares() != null
+                && target.preRebaseTradableShares() != null
+                && target.preRebaseReferencePrice() != null
+                && request.issuedShares().longValue()
+                        == target.preRebaseIssuedShares()
+                && allocationPlan.tradableShares()
+                        == target.preRebaseTradableShares()
+                && request.initialPrice().compareTo(
+                        target.preRebaseReferencePrice()
+                ) == 0;
+        boolean tickReady = KoreanStockTickSizePolicy.isValidQuotePrice(
+                market,
+                request.initialPrice()
+        );
+        if (!kospiContract
+                || !kospiInstrument
+                || !lifecycleReady
+                || !structureReady
+                || !tickReady) {
+            throw StockException.conflict(
+                    "Preparation listing does not match scaled-market "
+                            + "pre-rebase target: contract="
+                            + target.contractVersion()
+                            + ", symbol=" + symbol
+            );
+        }
+    }
+
     private void seedRoleSeparatedInitialAllocation(
             String symbol,
             BigDecimal issuePrice,
@@ -264,13 +375,15 @@ public class OrderBookInstrumentCommandService {
                     "Role-separated initial issue requires a persisted corporate action"
             );
         }
-        MarketRoleParticipant custody = requireMarketRoleParticipant(
+        MarketRoleParticipantResolver.ResolvedParticipant custody =
+                marketRoleParticipantResolver.requireUniqueActiveRole(
                 SYSTEM_CUSTODY_PARTICIPANT_CODE,
                 "SYSTEM_CUSTODY",
                 SYSTEM_CUSTODY_SELF_TRADE_GROUP
         );
         long floatCustodyAccountId = createIssuanceCustodyAccount(
-                custody.participantId(),
+                custody.id(),
+                custody.selfTradeGroupId(),
                 symbol,
                 ISSUANCE_FLOAT_USER_KEY_PREFIX,
                 ISSUANCE_FLOAT_ACCOUNT_CODE_PREFIX,
@@ -278,7 +391,8 @@ public class OrderBookInstrumentCommandService {
                 now
         );
         long lockupCustodyAccountId = createIssuanceCustodyAccount(
-                custody.participantId(),
+                custody.id(),
+                custody.selfTradeGroupId(),
                 symbol,
                 ISSUANCE_LOCKUP_USER_KEY_PREFIX,
                 ISSUANCE_LOCKUP_ACCOUNT_CODE_PREFIX,
@@ -340,37 +454,9 @@ public class OrderBookInstrumentCommandService {
         }
     }
 
-    private MarketRoleParticipant requireMarketRoleParticipant(
-            String participantCode,
-            String participantType,
-            String selfTradeGroupId
-    ) {
-        return jdbcClient.sql(
-                        """
-                        select id, participant_type, status, self_trade_group_id
-                          from stock_market_participant
-                         where participant_code = ?
-                        """
-                )
-                .param(participantCode)
-                .query((rs, rowNum) -> new MarketRoleParticipant(
-                        rs.getLong("id"),
-                        rs.getString("participant_type"),
-                        rs.getString("status"),
-                        rs.getString("self_trade_group_id")
-                ))
-                .optional()
-                .filter(participant -> participantType.equals(participant.participantType()))
-                .filter(participant -> "ACTIVE".equals(participant.status()))
-                .filter(participant -> selfTradeGroupId.equals(participant.selfTradeGroupId()))
-                .orElseThrow(() -> StockException.conflict(
-                        "Required market-role participant is not active or consistent: "
-                                + participantCode
-                ));
-    }
-
     private long createIssuanceCustodyAccount(
             long participantId,
+            String selfTradeGroupId,
             String symbol,
             String userKeyPrefix,
             String accountCodePrefix,
@@ -388,7 +474,7 @@ public class OrderBookInstrumentCommandService {
                 """,
                 userKey,
                 accountCode,
-                SYSTEM_CUSTODY_SELF_TRADE_GROUP,
+                selfTradeGroupId,
                 now,
                 now
         );
@@ -505,11 +591,15 @@ public class OrderBookInstrumentCommandService {
     ) {
     }
 
-    private record MarketRoleParticipant(
-            long participantId,
-            String participantType,
-            String status,
-            String selfTradeGroupId
+    private record ScaledMarketPreRebaseTarget(
+            long contractVersion,
+            String referenceMarket,
+            String lifecycleStatus,
+            BigDecimal distributedTradableShareRate,
+            LocalDate activationBusinessDate,
+            Long preRebaseIssuedShares,
+            Long preRebaseTradableShares,
+            BigDecimal preRebaseReferencePrice
     ) {
     }
 

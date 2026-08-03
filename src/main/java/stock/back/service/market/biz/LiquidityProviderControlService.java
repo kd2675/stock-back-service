@@ -555,6 +555,9 @@ public class LiquidityProviderControlService {
                 request.dailyLossLimitAmount(),
                 "Daily loss limit"
         ));
+        boolean passiveOnly = request.passiveOnly() == null
+                ? target.policy().passiveOnly()
+                : request.passiveOnly();
 
         if (targetSpread < 1 || targetSpread > 50
                 || maxSpread < targetSpread || maxSpread > 100) {
@@ -582,7 +585,7 @@ public class LiquidityProviderControlService {
         }
         requireRate(externalDepthRate, BigDecimal.ZERO, new BigDecimal("0.250000"),
                 "Maximum external-depth participation rate");
-        requireRate(dailyExecutionRate, BigDecimal.ZERO, new BigDecimal("0.300000"),
+        requireRate(dailyExecutionRate, BigDecimal.ZERO, BigDecimal.ONE,
                 "Daily execution participation rate");
         if (submissionMultiplier.compareTo(BigDecimal.ONE) < 0
                 || submissionMultiplier.compareTo(BigDecimal.TEN) > 0) {
@@ -639,6 +642,12 @@ public class LiquidityProviderControlService {
                     "Daily loss limit must be positive and at most 10% of current net assets"
             );
         }
+        if (!passiveOnly
+                && (externalDepthRate.signum() <= 0 || dailyExecutionRate.signum() <= 0)) {
+            throw StockException.badRequest(
+                    "Adaptive LP execution requires positive external-depth and daily-execution participation rates"
+            );
+        }
 
         PolicyValues current = target.policy();
         return new PolicyValues(
@@ -660,7 +669,7 @@ public class LiquidityProviderControlService {
                 current.liquiditySizeSensitivity(),
                 volatilitySpreadTicks,
                 priceRegimeSkewTicks,
-                true,
+                passiveOnly,
                 minimumQuoteLifetime,
                 repriceThreshold,
                 orderTtl,

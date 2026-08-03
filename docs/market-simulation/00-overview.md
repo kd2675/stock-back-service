@@ -59,6 +59,7 @@
 - `15-corporate-action-scope.md`: 초기 필수 기업 이벤트와 보류 이벤트 범위
 - `16-initial-essential-scope-audit.md`: 초기 프로젝트 필수 기능만 유지되는지 보는 감사 기준
 - `17-essential-completion-evidence.md`: 초기 필수 범위가 현재 코드에서 충족되는지 보는 증거 매트릭스
+- `21-kospi-one-hundredth-v4-reconstruction-plan.md`: 2027-02-09 장마감 기준 KOSPI 보통주 1/100 시장과 V4 재구성 실행 원장
 - `feature-handbook/`: 한 파일이 한 개발 항목을 담당하는 실무 핸드오프 문서
 - `development-specs/`: 실제 변경 작업을 기능/역할/코드 경계별로 이어가기 위한 세부 개발 사양
 

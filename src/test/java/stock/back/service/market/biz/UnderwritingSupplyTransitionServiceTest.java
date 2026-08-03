@@ -87,13 +87,18 @@ class UnderwritingSupplyTransitionServiceTest {
                 simulationClockService,
                 freezeGuard,
                 activationDateService,
-                new MarketRoleOrderCleanupService(jdbcTemplate)
+                new MarketRoleOrderCleanupService(jdbcTemplate),
+                new MarketReferenceVolumeResolver(
+                        org.springframework.jdbc.core.simple.JdbcClient.create(
+                                jdbcTemplate
+                        )
+                )
         );
         seedContract();
     }
 
     @Test
-    void activate_defaultScaledPolicy_schedulesFiniteQuotaWithoutCreatingOrders() {
+    void activate_defaultCheckpoint_schedulesFivePercentDistributionWithoutCreatingOrders() {
         transactionTemplate.executeWithoutResult(status ->
                 service.activate(401L, null, "stock-admin")
         );
@@ -138,8 +143,33 @@ class UnderwritingSupplyTransitionServiceTest {
                 """,
                 String.class
         )).contains("\"activationAction\":\"ACTIVATE_SUPPLY\"")
-                .contains("\"supplyRate\":0.100000")
-                .contains("\"durationDays\":20");
+                .contains("\"targetDistributedTradableShareRate\":0.050000")
+                .contains("\"durationDays\":20")
+                .contains("\"capacityReferenceDailyVolume\":1500")
+                .contains("\"capacityReferenceVolumeSource\":\"NEW_LISTING_BOOTSTRAP\"")
+                .contains("\"requiredCheckpointQuantity\":2500")
+                .contains("\"minimumDailySubmissionQuantity\":125");
+    }
+
+    @Test
+    void activate_openManualLiquidityDistributionPlan_rejectsConcurrentCheckpoint() {
+        seedOpenManualLiquidityDistributionPlan();
+
+        assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status ->
+                service.activate(401L, null, "stock-admin")
+        )).hasMessageContaining(
+                "cannot overlap an open manual liquidity distribution plan"
+        );
+        assertThat(jdbcTemplate.queryForObject(
+                """
+                select count(*)
+                  from stock_market_policy_version
+                 where policy_scope = 'UNDERWRITING_CONTRACT'
+                   and scope_key = 'INITIAL-ISSUE:DEMO001'
+                   and status = 'SCHEDULED'
+                """,
+                Integer.class
+        )).isZero();
     }
 
     @Test
@@ -170,24 +200,138 @@ class UnderwritingSupplyTransitionServiceTest {
     }
 
     @Test
-    void activate_outsideScaledRate_rejectsBeforeMutation() {
+    void activate_scaledDraftTarget_pinsExplicitBootstrapCapacity() {
+        jdbcTemplate.update(
+                """
+                insert into stock_scaled_market_contract(
+                    contract_version, reference_market, reference_date,
+                    market_scale_rate, target_mature_symbol_count,
+                    target_issued_shares, target_market_capitalization,
+                    target_daily_volume, target_daily_turnover_lower,
+                    target_daily_turnover_upper, status, change_reason,
+                    created_by, created_at
+                ) values (
+                    91, 'KOSPI_COMMON', date '2026-07-30',
+                    0.01000000, 1, 1000000, 10000000000.00,
+                    10000, 100000000.00, 150000000.00,
+                    'DRAFT', 'test draft', 'test', ?
+                )
+                """,
+                PRE_OPEN
+        );
+        jdbcTemplate.update(
+                """
+                insert into stock_scaled_market_symbol_target(
+                    contract_version, symbol,
+                    target_issued_share_weight,
+                    target_market_cap_weight,
+                    target_issued_shares, target_tradable_shares,
+                    target_reference_price,
+                    target_market_capitalization,
+                    target_daily_volume,
+                    pre_rebase_issued_shares,
+                    pre_rebase_tradable_shares,
+                    pre_rebase_reference_price,
+                    distributed_tradable_share_rate,
+                    lifecycle_status, activation_business_date,
+                    created_at, updated_at
+                ) values (
+                    91, 'DEMO001', 1.00000000, 1.00000000,
+                    1000000, 500000, 10000.00, 10000000000.00,
+                    10000, 100000, 50000, 1000.00,
+                    0.00000000, 'STRESS', ?, ?, ?
+                )
+                """,
+                BUSINESS_DATE,
+                PRE_OPEN,
+                PRE_OPEN
+        );
+
+        transactionTemplate.executeWithoutResult(status ->
+                service.activate(401L, null, "stock-admin")
+        );
+
+        assertThat(jdbcTemplate.queryForObject(
+                """
+                select config_json
+                  from stock_market_policy_version
+                 where policy_scope = 'UNDERWRITING_CONTRACT'
+                   and scope_key = 'INITIAL-ISSUE:DEMO001'
+                   and status = 'SCHEDULED'
+                """,
+                String.class
+        )).contains("\"capacityReferenceDailyVolume\":10000")
+                .contains(
+                        "\"capacityReferenceVolumeSource\":"
+                                + "\"SCALED_MARKET_DRAFT_TARGET\""
+                )
+                .contains("\"capacityReferenceContractVersion\":91");
+    }
+
+    @Test
+    void activate_nonCheckpointRate_rejectsBeforeMutation() {
         assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status ->
                 service.activate(
                         401L,
                         new UnderwritingSupplyActivationRequest(
                                 new BigDecimal("0.30"),
-                                20,
                                 "too large"
                         ),
                         "stock-admin"
                 )
         )).isInstanceOf(StockException.class)
-                .hasMessageContaining("between 0.01 and 0.25");
+                .hasMessageContaining("must be one of");
 
         assertThat(jdbcTemplate.queryForObject(
                 "select status from stock_underwriting_contract where id = 401",
                 String.class
         )).isEqualTo("ALLOCATED");
+    }
+
+    @Test
+    void activate_afterFivePercentDistribution_rejectsSkippedCheckpoint() {
+        seedDistributedTradableQuantity(2_500L);
+
+        assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status ->
+                service.activate(
+                        401L,
+                        new UnderwritingSupplyActivationRequest(
+                                new BigDecimal("0.25"),
+                                "skip ten percent"
+                        ),
+                        "stock-admin"
+                )
+        )).isInstanceOf(StockException.class)
+                .hasMessageContaining(
+                        "next distributed tradable share checkpoint is 0.100000"
+                );
+    }
+
+    @Test
+    void activate_afterFivePercentDistribution_acceptsTenPercentCheckpoint() {
+        seedDistributedTradableQuantity(2_500L);
+
+        transactionTemplate.executeWithoutResult(status ->
+                service.activate(
+                        401L,
+                        new UnderwritingSupplyActivationRequest(
+                                new BigDecimal("0.10"),
+                                "advance to ten percent"
+                        ),
+                        "stock-admin"
+                )
+        );
+
+        assertThat(jdbcTemplate.queryForObject(
+                """
+                select config_json
+                  from stock_market_policy_version
+                 where policy_scope = 'UNDERWRITING_CONTRACT'
+                   and scope_key = 'INITIAL-ISSUE:DEMO001'
+                   and status = 'SCHEDULED'
+                """,
+                String.class
+        )).contains("\"targetDistributedTradableShareRate\":0.100000");
     }
 
     @Test
@@ -693,6 +837,42 @@ class UnderwritingSupplyTransitionServiceTest {
         );
     }
 
+    private void seedDistributedTradableQuantity(long quantity) {
+        jdbcTemplate.update(
+                """
+                update stock_holding
+                   set quantity = quantity - ?
+                 where account_id = 101
+                   and symbol = 'DEMO001'
+                """,
+                quantity
+        );
+        jdbcTemplate.update(
+                """
+                insert into stock_account(
+                    id, user_key, account_code, status, participant_category,
+                    self_trade_group_id, cash_balance, created_at, updated_at
+                ) values (
+                    103, 'stock-distributed-holder-demo001', 'HOLDER-DEMO001',
+                    'ACTIVE', 'MANUAL_PARTICIPANT',
+                    'MANUAL_PARTICIPANT:103', 0, ?, ?
+                )
+                """,
+                PRE_OPEN,
+                PRE_OPEN
+        );
+        jdbcTemplate.update(
+                """
+                insert into stock_holding(
+                    account_id, symbol, quantity, reserved_quantity,
+                    average_price, updated_at
+                ) values (103, 'DEMO001', ?, 0, 1000, ?)
+                """,
+                quantity,
+                PRE_OPEN
+        );
+    }
+
     private SimulationClockSnapshot clockSnapshot(
             boolean running,
             LocalDateTime simulationDateTime
@@ -725,5 +905,42 @@ class UnderwritingSupplyTransitionServiceTest {
                 .normalize();
         assertThat(rootRelative).isRegularFile();
         return rootRelative;
+    }
+
+    private void seedOpenManualLiquidityDistributionPlan() {
+        jdbcTemplate.update(
+                """
+                insert into stock_scaled_market_liquidity_distribution_plan(
+                    contract_version, symbol,
+                    source_account_id, source_participant_category,
+                    target_account_id, target_liquidity_mandate_id,
+                    target_participant_id, funding_source_account_id,
+                    target_quantity, reference_daily_volume,
+                    daily_quantity_limit, max_order_quantity,
+                    source_opening_quantity,
+                    source_opening_reserved_quantity,
+                    target_opening_quantity, target_opening_cash,
+                    funding_source_opening_cash,
+                    source_business_date, state_reason,
+                    change_reason, created_by, created_at, updated_at
+                ) values (
+                    1, 'DEMO001',
+                    301, 'MANUAL_PARTICIPANT',
+                    302, 1,
+                    1, 303,
+                    100, 1000,
+                    100, 20,
+                    100, 0,
+                    0, 0.00,
+                    1000000.00,
+                    ?, 'DRAFT_CREATED',
+                    'single manual role transfer',
+                    'TEST', ?, ?
+                )
+                """,
+                BUSINESS_DATE,
+                PRE_OPEN,
+                PRE_OPEN
+        );
     }
 }

@@ -200,6 +200,7 @@ class StockMysqlDdlContractTest {
             "TRUNCATE TABLE stock_execution;",
             "TRUNCATE TABLE stock_account_cash_flow;",
             "TRUNCATE TABLE stock_auto_participant_cash_flow_run;",
+            "TRUNCATE TABLE stock_auto_participant_v4_runtime_failure;",
             "TRUNCATE TABLE stock_auto_participant_share_return;",
             "TRUNCATE TABLE stock_auto_participant_withdrawal;",
             "TRUNCATE TABLE stock_auto_participant_order_budget;",
@@ -244,6 +245,7 @@ class StockMysqlDdlContractTest {
             "TRUNCATE TABLE stock_execution;",
             "TRUNCATE TABLE stock_account_cash_flow;",
             "TRUNCATE TABLE stock_auto_participant_cash_flow_run;",
+            "TRUNCATE TABLE stock_auto_participant_v4_runtime_failure;",
             "TRUNCATE TABLE stock_auto_participant_order_budget;",
             "TRUNCATE TABLE stock_auto_participant_funding_budget;",
             "TRUNCATE TABLE stock_underwriting_daily_supply_state;",
@@ -270,6 +272,12 @@ class StockMysqlDdlContractTest {
             "TRUNCATE TABLE stock_market_business_state;",
             "TRUNCATE TABLE stock_holding;",
             "TRUNCATE TABLE portfolio_snapshot;",
+            "TRUNCATE TABLE stock_scaled_market_role_redistribution_allocation_plan;",
+            "TRUNCATE TABLE stock_scaled_market_role_redistribution_recipient_plan;",
+            "TRUNCATE TABLE stock_scaled_market_role_redistribution_symbol_plan;",
+            "TRUNCATE TABLE stock_scaled_market_role_redistribution_plan;",
+            "TRUNCATE TABLE stock_scaled_market_liquidity_distribution_source_order;",
+            "TRUNCATE TABLE stock_scaled_market_liquidity_distribution_plan;",
             "TRUNCATE TABLE stock_order;",
             "TRUNCATE TABLE stock_auto_participant_execution_retry;",
             "TRUNCATE TABLE stock_auto_participant_order_schedule;",
@@ -971,6 +979,29 @@ class StockMysqlDdlContractTest {
     }
 
     @Test
+    void liquidityProviderAdaptiveExecutionAlter_replacesThirtyPercentCeilingAndMatchesBatchCopy()
+            throws IOException {
+        String backDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_liquidity_provider_adaptive_execution_alter.sql"),
+                StandardCharsets.UTF_8
+        );
+        String batchDdl = Files.readString(
+                Path.of("../stock-batch-service/src/main/resources/db/ddl/stock_liquidity_provider_adaptive_execution_alter.sql"),
+                StandardCharsets.UTF_8
+        );
+
+        assertThat(firstExecutableSqlLine(backDdl)).isEqualTo("USE STOCK_SERVICE;");
+        assertThat(normalizeSqlBlock(backDdl)).isEqualTo(normalizeSqlBlock(batchDdl));
+        assertThat(backDdl).contains(
+                "DROP CHECK chk_stock_liquidity_mandate_volume",
+                "daily_execution_participation_rate <= 1.000000"
+        ).doesNotContain(
+                "daily_execution_participation_rate <= 0.300000",
+                "UPDATE stock_liquidity_mandate"
+        );
+    }
+
+    @Test
     void marketRolePostOnlyAlter_isGuardedAndMatchesCanonicalContract() throws IOException {
         String alterDdl = Files.readString(
                 Path.of("src/main/resources/db/ddl/stock_market_role_post_only_alter.sql"),
@@ -1545,17 +1576,25 @@ class StockMysqlDdlContractTest {
     }
 
     @Test
-    void autoParticipantBehaviorModel_isOwnedByProfileAndDefaultsToV3() throws IOException {
+    void autoParticipantBehaviorModel_isOwnedByProfileAndDefaultsToV4() throws IOException {
         String canonicalDdl = Files.readString(
                 Path.of("src/main/resources/db/ddl/stock_all.sql"),
                 StandardCharsets.UTF_8
         );
-        String alterDdl = Files.readString(
+        String legacyAlterDdl = Files.readString(
                 Path.of("src/main/resources/db/ddl/stock_auto_participant_profile_behavior_model_alter.sql"),
                 StandardCharsets.UTF_8
         );
-        String batchAlterDdl = Files.readString(
+        String legacyBatchAlterDdl = Files.readString(
                 Path.of("../stock-batch-service/src/main/resources/db/ddl/stock_auto_participant_profile_behavior_model_alter.sql"),
+                StandardCharsets.UTF_8
+        );
+        String v4CutoverDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_auto_participant_v4_cutover_alter.sql"),
+                StandardCharsets.UTF_8
+        );
+        String v4BatchCutoverDdl = Files.readString(
+                Path.of("../stock-batch-service/src/main/resources/db/ddl/stock_auto_participant_v4_cutover_alter.sql"),
                 StandardCharsets.UTF_8
         );
         String h2Ddl = Files.readString(
@@ -1568,24 +1607,37 @@ class StockMysqlDdlContractTest {
                 .doesNotContain("behavior_model_version");
         assertThat(extractCreateTableBlock(canonicalDdl, "stock_auto_participant_profile_config"))
                 .contains(
-                        "behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V3'",
-                        "CONSTRAINT chk_stock_auto_profile_behavior_model CHECK"
+                        "behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V4'",
+                        "behavior_model_version = 'V4'"
                 );
         assertThat(extractCreateTableBlock(h2Ddl, "stock_auto_participant"))
                 .contains("behavior_seed BIGINT")
                 .doesNotContain("behavior_model_version");
         assertThat(extractCreateTableBlock(h2Ddl, "stock_auto_participant_profile_config"))
                 .contains(
-                        "behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V3'",
-                        "CONSTRAINT chk_stock_auto_profile_behavior_model CHECK"
+                        "behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V4'",
+                        "behavior_model_version = 'V4'"
                 );
-        assertThat(alterDdl).contains(
+        assertThat(legacyAlterDdl).contains(
                 "ADD COLUMN behavior_model_version VARCHAR(20) NOT NULL DEFAULT ''V3''",
                 "UPDATE stock_auto_participant_profile_config",
                 "SET behavior_model_version = 'V3'",
                 "ALTER TABLE stock_auto_participant DROP COLUMN behavior_model_version"
         );
-        assertThat(normalizeSqlBlock(alterDdl)).isEqualTo(normalizeSqlBlock(batchAlterDdl));
+        assertThat(normalizeSqlBlock(legacyAlterDdl))
+                .isEqualTo(normalizeSqlBlock(legacyBatchAlterDdl));
+        assertThat(v4CutoverDdl).contains(
+                "SET behavior_model_version = 'V4'",
+                "behavior_model_version = 'V4'",
+                "auto_behavior_model_version IN (''V3'', ''V4'')",
+                "DELETE FROM stock_auto_participant_order_schedule",
+                "status = 'RETIRED'",
+                "runtime_enabled = b'0'",
+                "'V4',",
+                "'DRAFT'"
+        );
+        assertThat(normalizeSqlBlock(v4CutoverDdl))
+                .isEqualTo(normalizeSqlBlock(v4BatchCutoverDdl));
         assertThat(canonicalDdl).doesNotContain(
                 "behavior_evaluation_mode",
                 "chk_stock_auto_participant_behavior_rollout_pair",
@@ -1596,10 +1648,439 @@ class StockMysqlDdlContractTest {
                 "chk_stock_auto_participant_behavior_rollout_pair",
                 "chk_stock_auto_participant_funding_shadow"
         );
-        assertThat(alterDdl).doesNotContain(
+        assertThat(legacyAlterDdl).doesNotContain(
                 "behavior_evaluation_mode",
                 "chk_stock_auto_participant_behavior_rollout_pair",
                 "chk_stock_auto_participant_funding_shadow"
+        );
+    }
+
+    @Test
+    void v4CalibrationSnapshots_areBoundedImmutablePostCloseReadModels()
+            throws IOException {
+        String canonicalDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_all.sql"),
+                StandardCharsets.UTF_8
+        );
+        String h2Ddl = Files.readString(
+                Path.of(
+                        "../stock-batch-service/src/main/resources/db/ddl/"
+                                + "stock_h2.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+        String migration = Files.readString(
+                Path.of(
+                        "src/main/resources/db/ddl/"
+                                + "stock_auto_participant_v4_calibration_snapshot_alter.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+        String runtimeFailureMigration = Files.readString(
+                Path.of(
+                        "src/main/resources/db/ddl/"
+                                + "stock_auto_participant_v4_runtime_failure_alter.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+
+        for (String ddl : List.of(canonicalDdl, h2Ddl)) {
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_auto_participant_v4_runtime_failure"
+            )).contains(
+                    "simulation_trade_date DATE NOT NULL",
+                    "failed_at",
+                    "failure_stage VARCHAR(40) NOT NULL",
+                    "profile_type VARCHAR(40)",
+                    "failure_class VARCHAR(160) NOT NULL",
+                    "error_message VARCHAR(1000) NOT NULL"
+            );
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_auto_participant_v4_calibration_snapshot"
+            )).contains(
+                    "close_run_id BIGINT NOT NULL",
+                    "target_daily_volume BIGINT NOT NULL",
+                    "observed_daily_volume BIGINT NOT NULL",
+                    "active_participant_count INT NOT NULL",
+                    "participant_identity_mismatch_count INT NOT NULL",
+                    "basis_order_contract_violation_count BIGINT NOT NULL",
+                    "next_revision_allowed",
+                    "blocker_codes VARCHAR(2000) NOT NULL"
+            );
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_auto_participant_v4_calibration_symbol_snapshot"
+            )).contains(
+                    "PRIMARY KEY (close_run_id, symbol)",
+                    "target_issued_shares BIGINT NOT NULL",
+                    "observed_issued_shares BIGINT NOT NULL",
+                    "target_daily_volume_rate DECIMAL(18,8) NOT NULL",
+                    "observed_daily_volume_rate DECIMAL(18,8) NOT NULL",
+                    "reference_capacity_matched",
+                    "share_structure_matched"
+            );
+            assertThat(ddl).contains(
+                    "idx_stock_auto_v4_runtime_failure_date",
+                    "uk_stock_auto_v4_calibration_date",
+                    "idx_stock_auto_v4_calibration_basis",
+                    "idx_stock_auto_v4_calibration_symbol"
+            );
+        }
+        assertThat(firstExecutableSqlLine(migration))
+                .isEqualTo("USE STOCK_SERVICE;");
+        assertThat(migration).contains(
+                "Immutable completed-day V4 calibration read model",
+                "CREATE TABLE IF NOT EXISTS "
+                        + "stock_auto_participant_v4_calibration_snapshot",
+                "CREATE TABLE IF NOT EXISTS "
+                        + "stock_auto_participant_v4_calibration_symbol_snapshot",
+                "v4_calibration_add_active_participant_count_sql",
+                "v4_calibration_add_participant_mismatch_count_sql",
+                "idx_stock_auto_v4_calibration_basis",
+                "idx_stock_auto_v4_calibration_symbol"
+        );
+        assertThat(migration).doesNotContain(
+                "UPDATE stock_order",
+                "DELETE FROM stock_order"
+        );
+        assertThat(firstExecutableSqlLine(runtimeFailureMigration))
+                .isEqualTo("USE STOCK_SERVICE;");
+        assertThat(runtimeFailureMigration).contains(
+                "Durable V4 runtime-failure ledger",
+                "CREATE TABLE IF NOT EXISTS "
+                        + "stock_auto_participant_v4_runtime_failure",
+                "idx_stock_auto_v4_runtime_failure_date"
+        ).doesNotContain(
+                "UPDATE stock_order",
+                "DELETE FROM stock_order"
+        );
+    }
+
+    @Test
+    void scaledMarketContractActivation_pinsExactRebasePlansAcrossSchemas()
+            throws IOException {
+        String canonicalDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_all.sql"),
+                StandardCharsets.UTF_8
+        );
+        String h2Ddl = Files.readString(
+                Path.of(
+                        "../stock-batch-service/src/main/resources/db/ddl/"
+                                + "stock_h2.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+        String migration = Files.readString(
+                Path.of(
+                        "src/main/resources/db/ddl/"
+                                + "stock_scaled_market_contract_activation_alter.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+
+        for (String ddl : List.of(canonicalDdl, h2Ddl)) {
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_scaled_market_contract"
+            )).contains(
+                    "share_rebase_plan_id BIGINT NULL",
+                    "price_capital_rebase_plan_id BIGINT NULL",
+                    "schedule_reason VARCHAR(500) NULL",
+                    "scheduled_by VARCHAR(64) NULL",
+                    "scheduled_at",
+                    "chk_stock_scaled_market_contract_schedule",
+                    "status = 'DRAFT'",
+                    "status <> 'DRAFT'"
+            );
+        }
+        assertThat(firstExecutableSqlLine(migration))
+                .isEqualTo("USE STOCK_SERVICE;");
+        assertThat(migration).contains(
+                "information_schema.columns",
+                "information_schema.table_constraints",
+                "ADD COLUMN share_rebase_plan_id BIGINT NULL",
+                "ADD COLUMN price_capital_rebase_plan_id BIGINT NULL",
+                "ADD COLUMN schedule_reason VARCHAR(500) NULL",
+                "ADD COLUMN scheduled_by VARCHAR(64) NULL",
+                "ADD COLUMN scheduled_at DATETIME NULL",
+                "ADD CONSTRAINT chk_stock_scaled_market_contract_schedule",
+                "invalid_scaled_market_contract_schedule_count"
+        );
+        assertThat(migration).doesNotContain(
+                "UPDATE stock_scaled_market_contract",
+                "DELETE FROM stock_scaled_market_contract"
+        );
+    }
+
+    @Test
+    void scaledMarketSymbolStaging_pinsNewListingSourceStructure()
+            throws IOException {
+        String canonicalDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_all.sql"),
+                StandardCharsets.UTF_8
+        );
+        String h2Ddl = Files.readString(
+                Path.of(
+                        "../stock-batch-service/src/main/resources/db/ddl/"
+                                + "stock_h2.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+        String migration = Files.readString(
+                Path.of(
+                        "src/main/resources/db/ddl/"
+                                + "stock_scaled_market_symbol_staging_alter.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+
+        for (String ddl : List.of(canonicalDdl, h2Ddl)) {
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_scaled_market_symbol_target"
+            )).contains(
+                    "pre_rebase_issued_shares BIGINT NULL",
+                    "pre_rebase_tradable_shares BIGINT NULL",
+                    "pre_rebase_reference_price DECIMAL(19,2) NULL",
+                    "chk_stock_scaled_market_symbol_target_pre_rebase"
+            );
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_scaled_market_rebase_symbol_plan"
+            )).contains(
+                    "current_structure_matches_source"
+            ).doesNotContain(
+                    "current_structure_matches_baseline"
+            );
+        }
+        assertThat(firstExecutableSqlLine(migration))
+                .isEqualTo("USE STOCK_SERVICE;");
+        assertThat(migration).contains(
+                "ADD COLUMN pre_rebase_issued_shares BIGINT NULL",
+                "ADD COLUMN pre_rebase_tradable_shares BIGINT NULL",
+                "ADD COLUMN pre_rebase_reference_price DECIMAL(19,2) NULL",
+                "RENAME COLUMN current_structure_matches_baseline",
+                "TO current_structure_matches_source",
+                "invalid_scaled_market_pre_rebase_source_count"
+        );
+        assertThat(migration).doesNotContain(
+                "UPDATE stock_scaled_market_symbol_target",
+                "DELETE FROM stock_scaled_market_symbol_target"
+        );
+    }
+
+    @Test
+    void scaledMarketRoleCapacity_addsPinnedLpAndInstitutionLedgers()
+            throws IOException {
+        String canonicalDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_all.sql"),
+                StandardCharsets.UTF_8
+        );
+        String h2Ddl = Files.readString(
+                Path.of(
+                        "../stock-batch-service/src/main/resources/db/ddl/"
+                                + "stock_h2.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+        String migration = Files.readString(
+                Path.of(
+                        "src/main/resources/db/ddl/"
+                                + "stock_scaled_market_role_capacity_alter.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+
+        for (String ddl : List.of(canonicalDdl, h2Ddl)) {
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_scaled_market_contract"
+            )).contains(
+                    "role_capacity_plan_id BIGINT NULL",
+                    "role_capacity_plan_id IS NULL",
+                    "role_capacity_plan_id > 0"
+            );
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_scaled_market_role_capacity_plan"
+            )).contains(
+                    "price_capital_plan_id BIGINT NOT NULL",
+                    "target_liquidity_mandate_count INT NOT NULL",
+                    "target_auto_market_config_count INT NOT NULL",
+                    "target_institution_portfolio_count INT NOT NULL",
+                    "target_institution_mandate_count INT NOT NULL"
+            );
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_scaled_market_auto_market_capacity_plan"
+            )).contains(
+                    "source_max_order_quantity INT NOT NULL",
+                    "target_max_order_quantity INT NOT NULL",
+                    "source_order_ttl_seconds INT NOT NULL",
+                    "source_tradable_shares BIGINT NOT NULL",
+                    "target_tradable_shares BIGINT NOT NULL",
+                    "max_order_float_rate DECIMAL(16,10) NOT NULL",
+                    "target_daily_volume BIGINT NOT NULL"
+            );
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_scaled_market_lp_capacity_plan"
+            )).contains(
+                    "target_reference_daily_volume BIGINT NOT NULL",
+                    "target_max_order_quantity BIGINT NOT NULL",
+                    "target_target_inventory_quantity BIGINT NOT NULL",
+                    "source_holding_quantity BIGINT NOT NULL",
+                    "source_reserved_quantity BIGINT NOT NULL",
+                    "target_daily_loss_limit_amount DECIMAL(19,2) NOT NULL"
+            );
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_scaled_market_institution_capacity_plan"
+            )).contains(
+                    "target_base_symbol_weight DECIMAL(8,6) NOT NULL",
+                    "target_reference_daily_volume BIGINT NOT NULL",
+                    "target_daily_participation_rate DECIMAL(8,6) NOT NULL"
+            );
+        }
+        assertThat(firstExecutableSqlLine(migration))
+                .isEqualTo("USE STOCK_SERVICE;");
+        assertThat(migration).contains(
+                "ADD COLUMN role_capacity_plan_id BIGINT NULL",
+                "'MARKET_ROLE_CAPACITY'",
+                "'DAILY_VOLUME'",
+                "CREATE TABLE IF NOT EXISTS "
+                        + "stock_scaled_market_role_capacity_plan",
+                "CREATE TABLE IF NOT EXISTS "
+                        + "stock_scaled_market_auto_market_capacity_plan",
+                "CREATE TABLE IF NOT EXISTS "
+                        + "stock_scaled_market_lp_capacity_plan",
+                "ADD COLUMN source_holding_quantity BIGINT NULL",
+                "ADD COLUMN source_reserved_quantity BIGINT NULL",
+                "CREATE TABLE IF NOT EXISTS "
+                        + "stock_scaled_market_institution_capacity_plan",
+                "ADD COLUMN target_auto_market_config_count INT NULL",
+                "invalid_scaled_market_role_capacity_contract_count"
+        );
+        assertThat(migration).doesNotContain(
+                "UPDATE stock_scaled_market_contract",
+                "DELETE FROM stock_scaled_market_contract"
+        );
+    }
+
+    @Test
+    void scaledMarketRoleRedistribution_addsAuditedInventoryAndCapitalPlans()
+            throws IOException {
+        String canonicalDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_all.sql"),
+                StandardCharsets.UTF_8
+        );
+        String h2Ddl = Files.readString(
+                Path.of(
+                        "../stock-batch-service/src/main/resources/db/ddl/"
+                                + "stock_h2.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+        String migration = Files.readString(
+                Path.of(
+                        "src/main/resources/db/ddl/"
+                                + "stock_scaled_market_role_redistribution_alter.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+
+        for (String ddl : List.of(canonicalDdl, h2Ddl, migration)) {
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_scaled_market_role_redistribution_plan"
+            )).contains(
+                    "role_capacity_plan_id BIGINT NOT NULL",
+                    "target_cash_buffer DECIMAL(24,2) NOT NULL",
+                    "target_transfer_quantity BIGINT NOT NULL",
+                    "theoretical_minimum_capital_transfer DECIMAL(24,2) NOT NULL",
+                    "planned_capital_transfer DECIMAL(24,2) NOT NULL",
+                    "capital_rounding_excess DECIMAL(24,2) NOT NULL"
+            );
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_scaled_market_role_redistribution_symbol_plan"
+            )).contains(
+                    "source_holding_quantity BIGINT NOT NULL",
+                    "target_inventory_band_quantity BIGINT NOT NULL",
+                    "target_transfer_quantity BIGINT NOT NULL",
+                    "source_capital_withdrawal DECIMAL(19,2) NOT NULL"
+            );
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_scaled_market_role_redistribution_recipient_plan"
+            )).contains(
+                    "'AUTO_PARTICIPANT'",
+                    "'INSTITUTIONAL_INVESTOR'",
+                    "source_institution_policy_version BIGINT NOT NULL",
+                    "source_base_stock_allocation_rate DECIMAL(8,6) NOT NULL",
+                    "source_max_stock_allocation_rate DECIMAL(8,6) NOT NULL",
+                    "target_cash_buffer DECIMAL(19,2) NOT NULL",
+                    "target_purchase_amount DECIMAL(24,2) NOT NULL",
+                    "target_capital_transfer DECIMAL(19,2) NOT NULL",
+                    "target_final_aum DECIMAL(24,2) NOT NULL",
+                    "target_final_stock_market_value DECIMAL(24,2) NOT NULL",
+                    "target_final_stock_allocation_rate DECIMAL(18,12) NOT NULL"
+            );
+            assertThat(extractCreateTableBlock(
+                    ddl,
+                    "stock_scaled_market_role_redistribution_allocation_plan"
+            )).contains(
+                    "target_account_id BIGINT NOT NULL",
+                    "target_quantity BIGINT NOT NULL",
+                    "target_amount DECIMAL(24,2) NOT NULL"
+            );
+        }
+        assertThat(firstExecutableSqlLine(migration))
+                .isEqualTo("USE STOCK_SERVICE;");
+        assertThat(migration).doesNotContain(
+                "UPDATE stock_account",
+                "UPDATE stock_holding",
+                "DELETE FROM stock_order",
+                "DELETE FROM stock_execution"
+        );
+    }
+
+    @Test
+    void underwriterDistributionCheckpointAlter_removesLegacySchedulesAndReopensQuiescentPartialContracts()
+            throws IOException {
+        String migration = Files.readString(
+                Path.of(
+                        "src/main/resources/db/ddl/"
+                                + "stock_underwriter_distribution_checkpoint_alter.sql"
+                ),
+                StandardCharsets.UTF_8
+        );
+
+        assertThat(firstExecutableSqlLine(migration)).isEqualTo("USE STOCK_SERVICE;");
+        assertThat(migration).contains(
+                "DELETE FROM stock_market_policy_version",
+                "policy_scope = 'UNDERWRITING_CONTRACT'",
+                "status = 'SCHEDULED'",
+                "$.activationAction",
+                "$.preset",
+                "DISTRIBUTED_TRADABLE_SHARE_CHECKPOINT_V1",
+                "$.targetDistributedTradableShareRate",
+                "UPDATE stock_underwriting_contract contract",
+                "SET contract.status = 'ALLOCATED'",
+                "WHERE contract.status = 'COMPLETED'",
+                "holding.quantity > 0",
+                "holding.reserved_quantity = 0",
+                "policy.status IN ('ACTIVE', 'SCHEDULED')",
+                "partial_completed_underwriting_contract_count"
+        );
+        assertThat(migration).doesNotContain(
+                "status = 'ACTIVE'",
+                "status = 'RETIRED'",
+                "DELETE FROM stock_underwriting_contract",
+                "DELETE FROM stock_order",
+                "DELETE FROM stock_execution"
         );
     }
 
@@ -2138,9 +2619,9 @@ class StockMysqlDdlContractTest {
     }
 
     @Test
-    void autoParticipantV3ValidationReport_isReadOnlyAndUsesBoundedLedgerRanges() throws IOException {
+    void autoParticipantV4ValidationReport_isReadOnlyAndUsesBoundedLedgerRanges() throws IOException {
         String reportSql = Files.readString(
-                Path.of("src/main/resources/db/maintenance/stock_auto_participant_v3_validation_report.sql"),
+                Path.of("src/main/resources/db/maintenance/stock_auto_participant_v4_validation_report.sql"),
                 StandardCharsets.UTF_8
         );
         String executableSql = reportSql.lines()
@@ -2155,12 +2636,16 @@ class StockMysqlDdlContractTest {
                 "stock_order.created_at <",
                 "PROFILE_CONTRACT",
                 "PARTICIPANT_MODEL_EXPORT",
-                "V3_POLICY_REVISION",
-                "V3_DAILY_BEHAVIOR",
+                "V4_POLICY_REVISION",
+                "V4_DAILY_BEHAVIOR",
+                "V4_CALIBRATION",
+                "V4_RUNTIME_FAILURE",
                 "PROFILE_ORDER_CONTRACT",
                 "ROLE_METADATA_VIOLATION",
                 "ORDER_CANARY",
                 "FUNDING_RECONCILIATION",
+                "stock_auto_participant_v4_calibration_snapshot",
+                "stock_auto_participant_v4_runtime_failure",
                 "behavior_model_version",
                 "account.participant_category = 'AUTO_PARTICIPANT'",
                 "account.participant_category <> 'AUTO_PARTICIPANT'"

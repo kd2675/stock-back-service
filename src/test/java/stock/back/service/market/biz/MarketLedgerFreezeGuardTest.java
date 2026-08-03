@@ -143,6 +143,28 @@ class MarketLedgerFreezeGuardTest {
     }
 
     @Test
+    void acquireJdbcPreOpenMutationPermit_reportsDeferred_returnsPreparedBusinessDate() {
+        insertCycle("REPORTS_AGGREGATED", "DEFERRED");
+        jdbcTemplate.update(
+                """
+                update stock_market_business_state
+                   set preparing_business_date = ?
+                 where state_id = 'DEFAULT'
+                """,
+                LocalDate.of(2026, 7, 4)
+        );
+
+        LocalDate businessDate = transactionTemplate.execute(
+                status -> guard.acquireJdbcPreOpenMutationPermit(
+                        "scaled-market price-capital rebase schedule"
+                )
+        );
+
+        org.assertj.core.api.Assertions.assertThat(businessDate)
+                .isEqualTo(LocalDate.of(2026, 7, 4));
+    }
+
+    @Test
     void acquireJdbcPreOpenMutationPermit_nonSequentialPreparingDate_rejectsMutation() {
         insertCycle("LEDGER_FROZEN", "PENDING");
         jdbcTemplate.update(

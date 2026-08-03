@@ -64,6 +64,9 @@ stock:
       max-entries: ${STOCK_ORDER_BOOK_LIVE_AGGREGATE_CACHE_MAX_ENTRIES:1000}
   schema-readiness:
     enabled: ${STOCK_SCHEMA_READINESS_ENABLED:true}
+  scaled-market:
+    liquidity-distribution:
+      enabled: ${STOCK_SCALED_MARKET_LIQUIDITY_DISTRIBUTION_ENABLED:false}
   batch-signal:
     default-max-attempts: ${STOCK_BATCH_SIGNAL_DEFAULT_MAX_ATTEMPTS:12}
   simulation-clock:

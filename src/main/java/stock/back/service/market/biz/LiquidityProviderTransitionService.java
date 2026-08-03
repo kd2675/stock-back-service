@@ -43,6 +43,7 @@ public class LiquidityProviderTransitionService {
 
     private final JdbcTemplate jdbcTemplate;
     private final JdbcClient jdbcClient;
+    private final MarketRoleParticipantResolver marketRoleParticipantResolver;
     private final ObjectMapper objectMapper;
     private final SimulationClockService simulationClockService;
     private final MarketLedgerFreezeGuard marketLedgerFreezeGuard;
@@ -61,6 +62,8 @@ public class LiquidityProviderTransitionService {
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.jdbcClient = JdbcClient.create(jdbcTemplate);
+        this.marketRoleParticipantResolver =
+                new MarketRoleParticipantResolver(jdbcClient);
         this.objectMapper = objectMapper;
         this.simulationClockService = simulationClockService;
         this.marketLedgerFreezeGuard = marketLedgerFreezeGuard;
@@ -178,11 +181,17 @@ public class LiquidityProviderTransitionService {
             throw StockException.badRequest("Liquidity-provider seed cash must be positive");
         }
 
-        MarketParticipant participant = requireDefaultParticipant();
+        MarketRoleParticipantResolver.ResolvedParticipant participant =
+                marketRoleParticipantResolver.requireUniqueActiveRole(
+                        PARTICIPANT_CODE,
+                        PARTICIPANT_TYPE,
+                        SELF_TRADE_GROUP_ID
+                );
         LocalDateTime now = clock.simulationDateTime();
         long liquidityAccountId = insertLiquidityAccount(
                 normalizedSymbol,
                 seedCashAmount,
+                participant.selfTradeGroupId(),
                 now
         );
         insertParticipantAccount(
@@ -473,34 +482,10 @@ public class LiquidityProviderTransitionService {
                 ));
     }
 
-    private MarketParticipant requireDefaultParticipant() {
-        return jdbcClient.sql(
-                        """
-                        select id, participant_type, status, self_trade_group_id
-                          from stock_market_participant
-                         where participant_code = ?
-                         for update
-                        """
-                )
-                .param(PARTICIPANT_CODE)
-                .query((rs, rowNum) -> new MarketParticipant(
-                        rs.getLong("id"),
-                        rs.getString("participant_type"),
-                        rs.getString("status"),
-                        rs.getString("self_trade_group_id")
-                ))
-                .optional()
-                .filter(participant -> PARTICIPANT_TYPE.equals(participant.participantType()))
-                .filter(participant -> "ACTIVE".equals(participant.status()))
-                .filter(participant -> SELF_TRADE_GROUP_ID.equals(participant.selfTradeGroupId()))
-                .orElseThrow(() -> StockException.conflict(
-                        "Default liquidity-provider participant is missing or inconsistent"
-                ));
-    }
-
     private long insertLiquidityAccount(
             String symbol,
             BigDecimal seedCashAmount,
+            String selfTradeGroupId,
             LocalDateTime now
     ) {
         String userKey = "stock-liquidity-provider-" + symbol.toLowerCase(Locale.ROOT);
@@ -515,7 +500,7 @@ public class LiquidityProviderTransitionService {
                 statement -> {
                     statement.setString(1, userKey);
                     statement.setString(2, accountCode);
-                    statement.setString(3, SELF_TRADE_GROUP_ID);
+                    statement.setString(3, selfTradeGroupId);
                     statement.setBigDecimal(4, seedCashAmount);
                     statement.setObject(5, now);
                     statement.setObject(6, now);
@@ -884,11 +869,12 @@ public class LiquidityProviderTransitionService {
                                and participant.id = ?
                                and participant.participant_type = 'LIQUIDITY_PROVIDER'
                                and participant.status = 'ACTIVE'
-                               and participant.self_trade_group_id = ?
                                and account.id = ?
                                and account.participant_category = 'LIQUIDITY_PROVIDER'
                                and account.status = 'ACTIVE'
-                               and account.self_trade_group_id = ?
+                               and account.self_trade_group_id =
+                                   participant.self_trade_group_id
+                               and account.self_trade_group_id <> ''
                                and account.cash_balance >= 0
                                and mapping.account_role = 'LIQUIDITY_PROVIDER'
                                and mapping.desk_code = mandate.symbol
@@ -915,9 +901,7 @@ public class LiquidityProviderTransitionService {
                 .param(transition.referenceDailyVolume())
                 .param(transition.seedInventoryQuantity())
                 .param(transition.participantId())
-                .param(SELF_TRADE_GROUP_ID)
                 .param(transition.liquidityAccountId())
-                .param(SELF_TRADE_GROUP_ID)
                 .param(businessDate)
                 .param(businessDate)
                 .param(transition.seedInventoryQuantity())
@@ -1064,14 +1048,6 @@ public class LiquidityProviderTransitionService {
         long availableQuantity() {
             return Math.max(0L, quantity - reservedQuantity);
         }
-    }
-
-    private record MarketParticipant(
-            long id,
-            String participantType,
-            String status,
-            String selfTradeGroupId
-    ) {
     }
 
     private record ExistingTransition(

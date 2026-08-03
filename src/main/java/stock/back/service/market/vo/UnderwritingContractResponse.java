@@ -68,13 +68,15 @@ public record UnderwritingContractResponse(
     }
 
     public record Supply(
-            BigDecimal configuredSupplyRate,
+            BigDecimal targetExecutionRate,
+            long distributedTradableQuantity,
+            BigDecimal distributedTradableShareRate,
             long lifetimeSubmittedQuantity,
             BigDecimal lifetimeSubmittedAmount,
             long lifetimeExecutedQuantity,
             BigDecimal lifetimeExecutedAmount,
-            long remainingSubmissionQuantity,
-            BigDecimal remainingSubmissionAmount,
+            long remainingExecutionTargetQuantity,
+            BigDecimal remainingExecutionTargetAmount,
             long generatedOrderCount,
             long cancelledOrderCount,
             DailyState latestDailyState
@@ -86,7 +88,7 @@ public record UnderwritingContractResponse(
             LocalDate effectiveBusinessDate,
             String activationAction,
             String targetStatus,
-            BigDecimal supplyRate,
+            BigDecimal targetDistributedTradableShareRate,
             int durationDays,
             String changeReason,
             String changedBy,

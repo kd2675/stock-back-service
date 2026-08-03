@@ -355,6 +355,17 @@ public class UnderwritingContractQueryService {
                 )
                 .query((rs, rowNum) -> {
                     JsonNode root = parsePolicyConfig(rs.getString("config_json"));
+                    String preset = requiredText(root, "preset");
+                    int durationDays = requiredInt(root, "durationDays");
+                    if (!UnderwritingSupplyTransitionService
+                            .DISTRIBUTION_CHECKPOINT_PRESET.equals(preset)
+                            || durationDays != UnderwritingSupplyTransitionService
+                            .DEFAULT_DURATION_DAYS) {
+                        throw new IllegalStateException(
+                                "Scheduled issue-underwriter checkpoint contract is invalid: "
+                                        + rs.getString("scope_key")
+                        );
+                    }
                     return Map.entry(
                             rs.getString("scope_key"),
                             new UnderwritingContractResponse.ScheduledSupply(
@@ -362,8 +373,11 @@ public class UnderwritingContractQueryService {
                                     rs.getObject("effective_business_date", LocalDate.class),
                                     requiredText(root, "activationAction"),
                                     requiredText(root, "targetStatus"),
-                                    requiredDecimal(root, "supplyRate"),
-                                    requiredInt(root, "durationDays"),
+                                    requiredDecimal(
+                                            root,
+                                            "targetDistributedTradableShareRate"
+                                    ),
+                                    durationDays,
                                     rs.getString("change_reason"),
                                     rs.getString("changed_by"),
                                     rs.getObject("updated_at", LocalDateTime.class)
@@ -530,6 +544,10 @@ public class UnderwritingContractQueryService {
         BigDecimal holdingMarketValue = contract.currentPrice()
                 .multiply(BigDecimal.valueOf(contract.holdingQuantity()))
                 .setScale(2, RoundingMode.HALF_UP);
+        long distributedTradableQuantity = Math.max(
+                0L,
+                contract.instrumentTradableShares() - contract.holdingQuantity()
+        );
 
         return new UnderwritingContractResponse(
                 contract.contractId(),
@@ -585,7 +603,12 @@ public class UnderwritingContractQueryService {
                 new UnderwritingContractResponse.Supply(
                         rate(
                                 contract.stabilizationQuantityLimit(),
-                                contract.underwrittenQuantity()
+                                contract.instrumentTradableShares()
+                        ),
+                        distributedTradableQuantity,
+                        rate(
+                                distributedTradableQuantity,
+                                contract.instrumentTradableShares()
                         ),
                         supplyAudit.submittedQuantity(),
                         supplyAudit.submittedAmount(),
@@ -594,11 +617,11 @@ public class UnderwritingContractQueryService {
                         Math.max(
                                 0L,
                                 contract.stabilizationQuantityLimit()
-                                        - supplyAudit.submittedQuantity()
+                                        - supplyAudit.executedQuantity()
                         ),
                         nonNegativeMoney(
                                 contract.stabilizationAmountLimit()
-                                        .subtract(supplyAudit.submittedAmount())
+                                        .subtract(supplyAudit.executedAmount())
                         ),
                         supplyAudit.generatedOrderCount(),
                         supplyAudit.cancelledOrderCount(),

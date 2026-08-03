@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS stock_liquidity_mandate (
     AND max_external_depth_participation_rate > 0
     AND max_external_depth_participation_rate <= 0.250000
     AND daily_execution_participation_rate > 0
-    AND daily_execution_participation_rate <= 0.300000
+    AND daily_execution_participation_rate <= 1.000000
     AND daily_submission_multiplier BETWEEN 1 AND 10
   ),
   CONSTRAINT chk_stock_liquidity_mandate_inventory CHECK (

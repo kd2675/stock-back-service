@@ -587,7 +587,10 @@ public class InstitutionPortfolioProvisionService {
                 "symbols",
                 symbols.stream().map(MarketSymbol::symbol).toList()
         );
-        config.put("referenceDailyVolumeMethod", "COMPLETED_20_DAY_ADV_OR_FLOAT_FALLBACK");
+        config.put(
+                "referenceDailyVolumeMethod",
+                "EXTERNAL_TARGET_OR_LATEST_COMPLETED_DAY_OR_NEW_LISTING_BOOTSTRAP"
+        );
         config.put("dailyParticipationRate", preset.dailyParticipationRate());
         config.put("mandates", symbols.stream().map(symbol -> {
             Map<String, Object> mandate = new LinkedHashMap<>();

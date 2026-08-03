@@ -26,7 +26,7 @@ final class AutoParticipantProfileConfigResponseMapper {
         if (savedConfig == null) {
             return new AutoParticipantProfileConfigResponse(
                     profileType.name(),
-                    "V3",
+                    "V4",
                     defaults.newsWeight(),
                     defaults.momentumWeight(),
                     defaults.contrarianWeight(),
@@ -80,7 +80,7 @@ final class AutoParticipantProfileConfigResponseMapper {
         return new AutoParticipantProfileConfigResponse(
                 profileType.name(),
                 savedConfig.getBehaviorModelVersion() == null
-                        ? "V3"
+                        ? "V4"
                         : savedConfig.getBehaviorModelVersion().name(),
                 valueOrDefault(savedConfig.getNewsWeight(), defaults.newsWeight()),
                 valueOrDefault(savedConfig.getMomentumWeight(), defaults.momentumWeight()),

@@ -83,6 +83,9 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "decision_frequency_multiplier", "orders_per_decision_multiplier",
                     "pricing_mode", "exit_mode", "inventory_mode"
             )),
+            Map.entry("stock_auto_participant_policy_revision", Set.of(
+                    "behavior_model_version"
+            )),
             Map.entry("stock_auto_participant_position_state", Set.of(
                     "position_opened_business_date", "holding_trading_days", "average_down_rounds",
                     "peak_close_price", "last_seen_business_date"
@@ -102,6 +105,263 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "order_id", "origin_type", "participant_id",
                     "policy_version", "created_at"
             )),
+            Map.entry("stock_scaled_market_liquidity_distribution_plan", Set.of(
+                    "plan_id", "contract_version", "symbol",
+                    "source_account_id", "source_participant_category",
+                    "target_account_id", "target_liquidity_mandate_id",
+                    "target_participant_id", "funding_source_account_id",
+                    "status", "target_quantity", "reference_daily_volume",
+                    "daily_quantity_limit", "max_order_quantity",
+                    "submitted_quantity", "filled_quantity", "filled_amount",
+                    "transferred_cash_amount",
+                    "state_reason", "change_reason", "created_by",
+                    "created_at", "updated_at"
+            )),
+            Map.entry(
+                    "stock_scaled_market_liquidity_distribution_source_order",
+                    Set.of("plan_id", "source_order_id", "linked_at")
+            ),
+            Map.entry("stock_scaled_market_contract", Set.of(
+                    "reference_market", "reference_date", "market_scale_rate",
+                    "target_mature_symbol_count", "target_issued_shares",
+                    "target_market_capitalization", "target_daily_volume",
+                    "target_daily_turnover_lower", "target_daily_turnover_upper",
+                    "status", "change_reason", "created_by", "created_at"
+            )),
+            Map.entry("stock_scaled_market_symbol_target", Set.of(
+                    "contract_version", "symbol", "target_issued_share_weight",
+                    "target_market_cap_weight", "target_issued_shares",
+                    "target_tradable_shares", "target_reference_price",
+                    "target_market_capitalization", "target_daily_volume",
+                    "distributed_tradable_share_rate", "lifecycle_status",
+                    "created_at", "updated_at"
+            )),
+            Map.entry("stock_scaled_market_symbol_maturity_change", Set.of(
+                    "change_id", "contract_version", "symbol",
+                    "source_lifecycle_status", "target_lifecycle_status",
+                    "source_contract_distributed_share_rate",
+                    "observed_distributed_share_rate",
+                    "source_issued_shares", "source_tradable_shares",
+                    "source_underwriter_quantity", "source_close_run_id",
+                    "source_business_date", "effective_business_date",
+                    "change_reason", "changed_by", "created_at"
+            )),
+            Map.entry("stock_auto_participant_population_contract", Set.of(
+                    "contract_version", "engine_participant_count",
+                    "represented_participant_count", "population_weight",
+                    "target_auto_participant_aum", "target_auto_participant_aum_rate",
+                    "capital_basis", "created_at", "updated_at"
+            )),
+            Map.entry("stock_auto_participant_v4_runtime_failure", Set.of(
+                    "simulation_trade_date", "failed_at", "failure_stage",
+                    "failure_class", "error_message", "created_at"
+            )),
+            Map.entry("stock_auto_participant_v4_calibration_snapshot", Set.of(
+                    "close_run_id", "simulation_trade_date", "contract_version",
+                    "policy_version", "target_symbol_count", "observed_symbol_count",
+                    "active_participant_count",
+                    "participant_identity_mismatch_count",
+                    "target_daily_volume", "observed_daily_volume",
+                    "observed_daily_turnover", "next_revision_allowed",
+                    "blocker_codes", "created_at", "updated_at"
+            )),
+            Map.entry("stock_auto_participant_v4_calibration_symbol_snapshot", Set.of(
+                    "close_run_id", "symbol", "calibration_priority",
+                    "target_issued_shares", "observed_issued_shares",
+                    "target_daily_volume", "observed_daily_volume",
+                    "target_daily_turnover", "observed_daily_turnover",
+                    "reference_capacity_matched", "share_structure_matched",
+                    "created_at"
+            )),
+            Map.entry("stock_scaled_market_rebase_plan", Set.of(
+                    "plan_id", "contract_version", "rebase_stage",
+                    "source_close_run_id", "source_business_date",
+                    "source_state_version", "status",
+                    "target_numeric_value", "target_numeric_unit",
+                    "change_reason", "created_by", "created_at"
+            )),
+            Map.entry("stock_scaled_market_rebase_symbol_plan", Set.of(
+                    "plan_id", "symbol", "source_issued_shares",
+                    "source_tradable_shares", "source_reference_price",
+                    "source_holding_quantity", "source_holder_count",
+                    "source_reserved_quantity", "source_underwriter_quantity",
+                    "target_issued_shares", "target_tradable_shares",
+                    "target_reference_price", "target_market_capitalization",
+                    "issued_share_delta", "tradable_share_delta"
+            )),
+            Map.entry("stock_scaled_market_rebase_holding_plan", Set.of(
+                    "plan_id", "account_id", "symbol", "allocation_bucket",
+                    "source_quantity", "target_quantity", "quantity_delta",
+                    "source_reserved_quantity", "source_average_price",
+                    "target_average_price", "remainder_rank", "created_at"
+            )),
+            Map.entry("stock_scaled_market_rebase_capital_cohort_plan", Set.of(
+                    "plan_id", "participant_category", "capital_basis",
+                    "current_account_count", "baseline_account_count",
+                    "source_cash", "baseline_cash",
+                    "baseline_holding_market_value", "baseline_aum",
+                    "baseline_market_capitalization",
+                    "target_aum", "target_holding_market_value",
+                    "target_cash", "cash_delta", "created_at"
+            )),
+            Map.entry("stock_scaled_market_rebase_account_plan", Set.of(
+                    "plan_id", "account_id", "account_status",
+                    "participant_category", "baseline_snapshot_present",
+                    "source_cash_balance", "baseline_cash_balance",
+                    "baseline_holding_market_value", "baseline_aum",
+                    "target_holding_market_value", "target_cash_balance",
+                    "cash_delta", "allocation_basis", "allocation_weight",
+                    "remainder_rank", "created_at"
+            )),
+            Map.entry("stock_scaled_market_role_capacity_plan", Set.of(
+                    "plan_id", "price_capital_plan_id",
+                    "target_liquidity_mandate_count",
+                    "target_auto_market_config_count",
+                    "target_institution_portfolio_count",
+                    "target_institution_mandate_count", "created_at"
+            )),
+            Map.entry(
+                    "stock_scaled_market_auto_market_capacity_plan",
+                    Set.of(
+                            "plan_id", "symbol", "source_enabled",
+                            "source_max_order_quantity",
+                            "target_max_order_quantity",
+                            "source_order_ttl_seconds",
+                            "source_tradable_shares",
+                            "target_tradable_shares",
+                            "max_order_float_rate",
+                            "target_daily_volume", "created_at"
+                    )
+            ),
+            Map.entry("stock_scaled_market_lp_capacity_plan", Set.of(
+                    "plan_id", "mandate_id", "account_id", "symbol",
+                    "source_policy_version", "target_policy_version",
+                    "source_reference_daily_volume",
+                    "target_reference_daily_volume",
+                    "source_max_order_quantity", "target_max_order_quantity",
+                    "source_target_inventory_quantity",
+                    "target_target_inventory_quantity",
+                    "source_inventory_band_quantity",
+                    "target_inventory_band_quantity",
+                    "source_daily_loss_limit_amount",
+                    "target_daily_loss_limit_amount",
+                    "source_tradable_shares", "target_tradable_shares",
+                    "source_account_nav", "target_account_nav",
+                    "inventory_band_float_rate", "daily_loss_nav_rate",
+                    "created_at"
+            )),
+            Map.entry("stock_scaled_market_institution_capacity_plan", Set.of(
+                    "plan_id", "portfolio_id", "account_id",
+                    "portfolio_code", "investment_style",
+                    "source_policy_version", "target_policy_version",
+                    "symbol",
+                    "target_base_symbol_weight",
+                    "target_max_portfolio_allocation_rate",
+                    "target_reference_daily_volume",
+                    "target_daily_participation_rate",
+                    "target_min_portfolio_allocation_rate",
+                    "target_price_pressure_sensitivity",
+                    "target_momentum_sensitivity",
+                    "target_value_sensitivity",
+                    "target_report_sensitivity", "created_at"
+            )),
+            Map.entry(
+                    "stock_scaled_market_role_redistribution_plan",
+                    Set.of(
+                            "plan_id", "contract_version",
+                            "role_capacity_plan_id", "status",
+                            "source_business_date",
+                            "source_state_version",
+                            "target_cash_buffer",
+                            "target_transfer_quantity",
+                            "target_transfer_amount",
+                            "source_lp_account_count",
+                            "source_lp_opening_cash",
+                            "source_lp_capital_withdrawal",
+                            "recipient_account_count",
+                            "recipient_opening_cash",
+                            "recipient_opening_aum",
+                            "theoretical_minimum_capital_transfer",
+                            "planned_capital_transfer",
+                            "capital_rounding_excess",
+                            "state_reason", "change_reason",
+                            "created_by", "created_at", "updated_at"
+                    )
+            ),
+            Map.entry(
+                    "stock_scaled_market_role_redistribution_symbol_plan",
+                    Set.of(
+                            "plan_id", "symbol",
+                            "source_lp_account_id",
+                            "source_lp_participant_id",
+                            "source_lp_mandate_id",
+                            "source_lp_policy_version",
+                            "source_lp_self_trade_group_id",
+                            "source_holding_quantity",
+                            "source_reserved_quantity",
+                            "target_inventory_quantity",
+                            "target_inventory_band_quantity",
+                            "target_final_quantity",
+                            "target_transfer_quantity",
+                            "reference_price",
+                            "target_transfer_amount",
+                            "source_opening_cash",
+                            "source_capital_withdrawal",
+                            "source_target_cash",
+                            "capital_remainder_rank", "created_at"
+                    )
+            ),
+            Map.entry(
+                    "stock_scaled_market_role_redistribution_recipient_plan",
+                    Set.of(
+                            "plan_id", "account_id",
+                            "participant_category",
+                            "source_self_trade_group_id",
+                            "source_cash",
+                            "source_holding_market_value",
+                            "source_aum", "allocation_weight",
+                            "target_cash_buffer",
+                            "base_spendable_cash",
+                            "additional_purchase_budget",
+                            "target_purchase_budget",
+                            "target_purchase_amount",
+                            "target_capital_transfer",
+                            "target_final_cash",
+                            "buffer_remainder_rank",
+                            "purchase_remainder_rank", "created_at"
+                    )
+            ),
+            Map.entry(
+                    "stock_scaled_market_role_redistribution_recipient_holding_plan",
+                    Set.of(
+                            "plan_id", "account_id", "symbol",
+                            "source_quantity",
+                            "source_reserved_quantity",
+                            "source_average_price",
+                            "reference_price",
+                            "source_market_value", "created_at"
+                    )
+            ),
+            Map.entry(
+                    "stock_scaled_market_role_redistribution_allocation_plan",
+                    Set.of(
+                            "plan_id", "symbol",
+                            "target_account_id", "target_quantity",
+                            "reference_price", "target_amount",
+                            "remainder_rank", "created_at"
+                    )
+            ),
+            Map.entry(
+                    "stock_scaled_market_role_redistribution_order_link",
+                    Set.of(
+                            "order_id", "plan_id", "pair_id", "symbol",
+                            "source_account_id", "target_account_id",
+                            "order_account_id", "side",
+                            "submitted_business_date",
+                            "submitted_quantity", "reference_price",
+                            "created_at"
+                    )
+            ),
             Map.entry("stock_market_reference_volume_snapshot", Set.of(
                     "simulation_trade_date", "symbol", "reference_daily_volume",
                     "tradable_shares", "source", "completed_history_days",
@@ -285,7 +545,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_portfolio_snapshot_return_contract", Set.of(
                     "defined", "undefined_zero_contribution", "undefined_negative_contribution", "legacy_unverified"
             )),
-            Map.entry("chk_stock_auto_profile_behavior_model", Set.of("v3")),
+            Map.entry("chk_stock_auto_profile_behavior_model", Set.of("v4")),
             Map.entry("chk_stock_auto_participant_profile_type", AUTO_PARTICIPANT_PROFILE_CHECK_TOKENS),
             Map.entry("chk_stock_auto_profile_config_type", AUTO_PARTICIPANT_PROFILE_CHECK_TOKENS),
             Map.entry("chk_stock_auto_profile_decision_frequency", Set.of("decision_frequency_multiplier")),
@@ -313,13 +573,18 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "observed_rare_large_order_count", "submitted_rare_large_order_count"
             )),
             Map.entry("chk_stock_auto_behavior_optimistic_version", Set.of("optimistic_version")),
+            Map.entry("chk_stock_auto_v4_runtime_failure_identity", Set.of(
+                    "failure_stage", "failure_class", "error_message"
+            )),
             Map.entry("chk_stock_order_funding_budget_type", Set.of("payday", "dividend")),
             Map.entry("chk_stock_order_cancel_reason", Set.of(
                     "ttl_expired", "reprice", "admin_cancelled",
                     "participant_withdrawal", "session_close", "policy_change",
                     "risk_reduction", "role_suspended", "post_only_would_take"
             )),
-            Map.entry("chk_stock_order_auto_behavior_model", Set.of("v3")),
+            Map.entry("chk_stock_order_auto_behavior_model", Set.of("v3", "v4")),
+            Map.entry("chk_stock_auto_policy_model", Set.of("v3", "v4", "retired")),
+            Map.entry("chk_stock_auto_order_schedule_model", Set.of("v4")),
             Map.entry("chk_stock_order_auto_policy_version", Set.of("auto_policy_version")),
             Map.entry("chk_stock_order_auto_event_sequence", Set.of("auto_behavior_event_sequence")),
             Map.entry("chk_stock_order_decision_urgency", Set.of(
@@ -348,7 +613,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             )),
             Map.entry("chk_stock_order_strategy_owner", Set.of(
                     "portfolio_id", "decision_run_id", "liquidity_mandate_id",
-                    "underwriting_contract_id"
+                    "underwriting_contract_id", "role_transfer_plan_id"
             )),
             Map.entry("chk_stock_market_participant_type", Set.of(
                     "institutional_investor", "liquidity_provider", "issue_underwriter", "system_custody"
@@ -486,11 +751,14 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "policy_version", "version"
             )),
             Map.entry("chk_stock_market_reference_volume_quantity", Set.of(
-                    "reference_daily_volume", "tradable_shares", "completed_history_days"
+                    "reference_daily_volume", "observed_daily_volume",
+                    "target_daily_volume", "tradable_shares", "completed_history_days"
             )),
             Map.entry("chk_stock_market_reference_volume_source", Set.of(
                     "float_fallback", "completed_20_day_adv",
-                    "on_demand_float_fallback"
+                    "on_demand_float_fallback", "latest_completed_day",
+                    "new_listing_bootstrap", "on_demand_new_listing_bootstrap",
+                    "external_scaled_target"
             )),
             Map.entry("chk_stock_liquidity_transition_stage", Set.of(
                     "pending_activation", "live_active", "suspended"
@@ -569,7 +837,8 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             )),
             Map.entry("chk_stock_order_origin_type", Set.of(
                     "manual_participant", "auto_participant", "institutional_investor",
-                    "liquidity_provider", "issue_underwriter"
+                    "liquidity_provider", "issue_underwriter",
+                    "market_reconstruction"
             )),
             Map.entry("chk_stock_order_cancel_reason", Set.of(
                     "ttl_expired", "reprice", "admin_cancelled",
@@ -578,7 +847,9 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             )),
             Map.entry("chk_stock_market_reference_volume_source", Set.of(
                     "float_fallback", "completed_20_day_adv",
-                    "on_demand_float_fallback"
+                    "on_demand_float_fallback", "latest_completed_day",
+                    "new_listing_bootstrap", "on_demand_new_listing_bootstrap",
+                    "external_scaled_target"
             )),
             Map.entry("chk_stock_auto_share_return_receiver_role", Set.of(
                     "issue_underwriter", "system_custody"
@@ -586,7 +857,10 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_auto_share_return_reason", Set.of(
                     "issue_underwriter_return", "auto_participant_withdrawal_custody"
             )),
-            Map.entry("chk_stock_auto_profile_behavior_model", Set.of("v3")),
+            Map.entry("chk_stock_auto_profile_behavior_model", Set.of("v4")),
+            Map.entry("chk_stock_order_auto_behavior_model", Set.of("v3", "v4")),
+            Map.entry("chk_stock_auto_policy_model", Set.of("v3", "v4", "retired")),
+            Map.entry("chk_stock_auto_order_schedule_model", Set.of("v4")),
             Map.entry("chk_stock_auto_profile_pricing_mode", Set.of("directional", "passive_post_only")),
             Map.entry("chk_stock_auto_profile_inventory_mode", Set.of("signal_driven"))
     );
@@ -617,6 +891,93 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("stock_market_reference_volume_snapshot", Set.of(
                     "idx_stock_market_reference_volume_symbol_date"
             )),
+            Map.entry("stock_scaled_market_contract", Set.of(
+                    "idx_stock_scaled_market_contract_effective"
+            )),
+            Map.entry("stock_scaled_market_symbol_target", Set.of(
+                    "idx_stock_scaled_market_symbol_target_lookup"
+            )),
+            Map.entry("stock_scaled_market_symbol_maturity_change", Set.of(
+                    "uk_stock_scaled_symbol_maturity_date",
+                    "uk_stock_scaled_symbol_maturity_target",
+                    "idx_stock_scaled_symbol_maturity_symbol"
+            )),
+            Map.entry("stock_auto_participant_v4_calibration_snapshot", Set.of(
+                    "uk_stock_auto_v4_calibration_date",
+                    "idx_stock_auto_v4_calibration_basis"
+            )),
+            Map.entry("stock_auto_participant_v4_runtime_failure", Set.of(
+                    "idx_stock_auto_v4_runtime_failure_date"
+            )),
+            Map.entry("stock_auto_participant_v4_calibration_symbol_snapshot", Set.of(
+                    "idx_stock_auto_v4_calibration_symbol"
+            )),
+            Map.entry("stock_scaled_market_rebase_plan", Set.of(
+                    "idx_stock_scaled_rebase_plan_contract",
+                    "idx_stock_scaled_rebase_plan_effective"
+            )),
+            Map.entry("stock_scaled_market_rebase_symbol_plan", Set.of(
+                    "idx_stock_scaled_rebase_symbol_lookup"
+            )),
+            Map.entry("stock_scaled_market_rebase_holding_plan", Set.of(
+                    "idx_stock_scaled_rebase_holding_symbol"
+            )),
+            Map.entry("stock_scaled_market_rebase_account_plan", Set.of(
+                    "idx_stock_scaled_rebase_account_category"
+            )),
+            Map.entry("stock_scaled_market_role_capacity_plan", Set.of(
+                    "uk_stock_scaled_role_price_plan"
+            )),
+            Map.entry("stock_scaled_market_lp_capacity_plan", Set.of(
+                    "uk_stock_scaled_lp_capacity_symbol",
+                    "idx_stock_scaled_lp_capacity_account"
+            )),
+            Map.entry(
+                    "stock_scaled_market_institution_capacity_plan",
+                    Set.of("idx_stock_scaled_institution_capacity_symbol")
+            ),
+            Map.entry(
+                    "stock_scaled_market_role_redistribution_plan",
+                    Set.of(
+                            "uk_stock_scaled_role_redistribution_open_slot",
+                            "uk_stock_scaled_role_redistribution_capacity",
+                            "idx_stock_scaled_role_redistribution_due",
+                            "idx_stock_scaled_role_redistribution_contract"
+                    )
+            ),
+            Map.entry(
+                    "stock_scaled_market_role_redistribution_symbol_plan",
+                    Set.of(
+                            "uk_stock_scaled_role_redistribution_lp_account",
+                            "idx_stock_scaled_role_redistribution_lp_mandate"
+                    )
+            ),
+            Map.entry(
+                    "stock_scaled_market_role_redistribution_recipient_plan",
+                    Set.of(
+                            "idx_stock_scaled_role_redistribution_recipient_category"
+                    )
+            ),
+            Map.entry(
+                    "stock_scaled_market_role_redistribution_recipient_holding_plan",
+                    Set.of(
+                            "idx_stock_scaled_role_redistribution_holding_symbol"
+                    )
+            ),
+            Map.entry(
+                    "stock_scaled_market_role_redistribution_allocation_plan",
+                    Set.of(
+                            "idx_stock_scaled_role_redistribution_target_account"
+                    )
+            ),
+            Map.entry(
+                    "stock_scaled_market_role_redistribution_order_link",
+                    Set.of(
+                            "uk_stock_scaled_role_redistribution_pair_side",
+                            "idx_stock_scaled_role_redistribution_order_allocation",
+                            "idx_stock_scaled_role_redistribution_order_daily"
+                    )
+            ),
             Map.entry("stock_market_participant", Set.of(
                     "uk_stock_market_participant_code",
                     "uk_stock_market_participant_self_trade_group",
@@ -635,8 +996,22 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "idx_stock_order_strategy_participant",
                     "idx_stock_order_strategy_decision",
                     "idx_stock_order_strategy_liquidity",
-                    "idx_stock_order_strategy_underwriting"
+                    "idx_stock_order_strategy_underwriting",
+                    "idx_stock_order_strategy_role_transfer"
             )),
+            Map.entry("stock_scaled_market_liquidity_distribution_plan", Set.of(
+                    "idx_stock_scaled_liquidity_distribution_due",
+                    "idx_stock_scaled_liquidity_distribution_symbol",
+                    "idx_stock_scaled_liquidity_distribution_accounts",
+                    "uk_stock_scaled_liquidity_distribution_open_slot"
+            )),
+            Map.entry(
+                    "stock_scaled_market_liquidity_distribution_source_order",
+                    Set.of(
+                            "uk_stock_scaled_liquidity_distribution_source_order",
+                            "idx_stock_scaled_liquidity_distribution_source_plan"
+                    )
+            ),
             Map.entry("stock_auto_participant_order_intent", Set.of(
                     "idx_stock_auto_intent_active", "idx_stock_auto_intent_child"
             )),
@@ -738,7 +1113,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
     public StockSchemaReadinessValidator(
             @Qualifier("pubMasterDatasource") DataSource dataSource,
             ObjectProvider<BuildProperties> buildPropertiesProvider,
-            @Value("${STOCK_SCHEMA_VERSION:2026-07-25-auto-participant-withdrawal}") String schemaVersion
+            @Value("${STOCK_SCHEMA_VERSION:2026-07-31-auto-participant-v4-cutover}") String schemaVersion
     ) {
         this.dataSource = dataSource;
         this.buildPropertiesProvider = buildPropertiesProvider;
@@ -1002,8 +1377,35 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
         requirements.put("stock_order_strategy_origin", Set.of(
                 "order_id", "origin_type", "participant_id", "portfolio_id",
                 "decision_run_id", "liquidity_mandate_id", "underwriting_contract_id",
-                "policy_version", "created_at"
+                "role_transfer_plan_id", "policy_version", "created_at"
         ));
+        requirements.put(
+                "stock_scaled_market_liquidity_distribution_plan",
+                Set.of(
+                        "plan_id", "contract_version", "symbol",
+                        "source_account_id", "source_participant_category",
+                        "target_account_id", "target_liquidity_mandate_id",
+                        "target_participant_id", "funding_source_account_id",
+                        "status", "open_slot", "target_quantity",
+                        "reference_daily_volume",
+                        "daily_quantity_limit", "max_order_quantity",
+                        "source_opening_quantity",
+                        "source_opening_reserved_quantity",
+                        "target_opening_quantity", "target_opening_cash",
+                        "funding_source_opening_cash", "submitted_quantity",
+                        "filled_quantity", "filled_amount",
+                        "transferred_cash_amount", "source_business_date",
+                        "effective_business_date", "state_reason",
+                        "change_reason", "created_by", "created_at",
+                        "scheduled_by", "scheduled_at", "activated_at",
+                        "completed_at", "failed_at", "failure_message",
+                        "updated_at"
+                )
+        );
+        requirements.put(
+                "stock_scaled_market_liquidity_distribution_source_order",
+                Set.of("plan_id", "source_order_id", "linked_at")
+        );
         requirements.put("stock_market_business_state", Set.of(
                 "state_id", "active_business_date", "preparing_business_date", "raw_simulation_date", "version"
         ));
@@ -1025,16 +1427,270 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
         requirements.put("stock_order", Set.of(
                 "origin_type", "self_trade_group_id",
                 "funding_budget_type", "expires_at", "auto_profile_type", "auto_behavior_model_version",
-                "auto_policy_version", "auto_behavior_event_sequence", "auto_intent_id", "decision_urgency",
+                "auto_policy_version", "auto_behavior_event_sequence", "auto_decision_trace",
+                "auto_intent_id", "decision_urgency",
                 "post_only", "cancel_reason"
         ));
+        requirements.put("stock_scaled_market_contract", Set.of(
+                "contract_version", "reference_market", "reference_date",
+                "baseline_close_run_id", "baseline_business_date", "market_scale_rate",
+                "target_mature_symbol_count", "target_issued_shares",
+                "target_market_capitalization", "target_daily_volume",
+                "target_daily_turnover_lower", "target_daily_turnover_upper",
+                "effective_business_date", "share_rebase_plan_id",
+                "price_capital_rebase_plan_id", "role_capacity_plan_id",
+                "status", "change_reason",
+                "created_by", "created_at", "schedule_reason", "scheduled_by",
+                "scheduled_at", "activated_at", "retired_at"
+        ));
+        requirements.put("stock_scaled_market_symbol_target", Set.of(
+                "contract_version", "symbol", "target_issued_share_weight",
+                "target_market_cap_weight", "target_issued_shares",
+                "target_tradable_shares", "target_reference_price",
+                "target_market_capitalization", "target_daily_volume",
+                "pre_rebase_issued_shares",
+                "pre_rebase_tradable_shares",
+                "pre_rebase_reference_price",
+                "distributed_tradable_share_rate", "lifecycle_status",
+                "activation_business_date", "created_at", "updated_at"
+        ));
+        requirements.put("stock_scaled_market_symbol_maturity_change", Set.of(
+                "change_id", "contract_version", "symbol",
+                "source_lifecycle_status", "target_lifecycle_status",
+                "source_contract_distributed_share_rate",
+                "observed_distributed_share_rate",
+                "source_issued_shares", "source_tradable_shares",
+                "source_underwriter_quantity", "source_close_run_id",
+                "source_business_date", "effective_business_date",
+                "change_reason", "changed_by", "created_at"
+        ));
+        requirements.put("stock_auto_participant_population_contract", Set.of(
+                "contract_version", "engine_participant_count",
+                "represented_participant_count", "population_weight",
+                "target_auto_participant_aum", "target_auto_participant_aum_rate",
+                "capital_basis", "created_at", "updated_at"
+        ));
+        requirements.put("stock_scaled_market_rebase_plan", Set.of(
+                "plan_id", "contract_version", "rebase_stage",
+                "source_close_run_id", "source_business_date",
+                "source_state_version", "effective_business_date", "status",
+                "target_numeric_value", "target_numeric_unit",
+                "change_reason", "created_by", "created_at",
+                "scheduled_at", "scheduled_by", "applied_at", "failed_at",
+                "failure_message"
+        ));
+        requirements.put("stock_scaled_market_rebase_symbol_plan", Set.of(
+                "plan_id", "symbol", "source_issued_shares",
+                "source_tradable_shares", "source_reference_price",
+                "source_initial_price", "source_previous_close",
+                "source_price_provider", "source_price_time",
+                "source_holding_quantity", "source_holder_count",
+                "source_reserved_quantity", "source_underwriter_quantity",
+                "target_issued_shares", "target_tradable_shares",
+                "target_reference_price", "target_market_capitalization",
+                "issued_share_delta", "tradable_share_delta",
+                "current_holding_reconciled",
+                "current_structure_matches_source", "created_at"
+        ));
+        requirements.put("stock_scaled_market_rebase_holding_plan", Set.of(
+                "plan_id", "account_id", "symbol", "allocation_bucket",
+                "source_quantity", "target_quantity", "quantity_delta",
+                "source_reserved_quantity", "source_average_price",
+                "target_average_price", "remainder_rank", "created_at"
+        ));
+        requirements.put(
+                "stock_scaled_market_rebase_capital_cohort_plan",
+                Set.of(
+                        "plan_id", "participant_category", "capital_basis",
+                        "current_account_count", "baseline_account_count",
+                        "source_cash", "baseline_cash",
+                        "baseline_holding_market_value", "baseline_aum",
+                        "baseline_market_capitalization", "target_aum_rate",
+                        "target_aum", "target_holding_market_value",
+                        "target_cash", "cash_delta", "created_at"
+                )
+        );
+        requirements.put("stock_scaled_market_rebase_account_plan", Set.of(
+                "plan_id", "account_id", "account_status",
+                "participant_category", "baseline_snapshot_present",
+                "source_cash_balance", "baseline_cash_balance",
+                "baseline_holding_market_value", "baseline_aum",
+                "target_holding_market_value", "target_cash_balance",
+                "cash_delta", "allocation_basis", "allocation_weight",
+                "remainder_rank", "created_at"
+        ));
+        requirements.put("stock_scaled_market_role_capacity_plan", Set.of(
+                "plan_id", "price_capital_plan_id",
+                "target_liquidity_mandate_count",
+                "target_auto_market_config_count",
+                "target_institution_portfolio_count",
+                "target_institution_mandate_count", "created_at"
+        ));
+        requirements.put(
+                "stock_scaled_market_auto_market_capacity_plan",
+                Set.of(
+                        "plan_id", "symbol", "source_enabled",
+                        "source_max_order_quantity",
+                        "target_max_order_quantity",
+                        "source_order_ttl_seconds",
+                        "source_tradable_shares",
+                        "target_tradable_shares",
+                        "max_order_float_rate",
+                        "target_daily_volume", "created_at"
+                )
+        );
+        requirements.put("stock_scaled_market_lp_capacity_plan", Set.of(
+                "plan_id", "mandate_id", "account_id", "symbol",
+                "source_policy_version", "target_policy_version",
+                "source_reference_daily_volume",
+                "target_reference_daily_volume",
+                "source_max_order_quantity", "target_max_order_quantity",
+                "source_target_inventory_quantity",
+                "target_target_inventory_quantity",
+                "source_inventory_band_quantity",
+                "target_inventory_band_quantity",
+                "source_daily_loss_limit_amount",
+                "target_daily_loss_limit_amount",
+                "source_tradable_shares", "target_tradable_shares",
+                "source_account_nav", "target_account_nav",
+                "inventory_band_float_rate", "daily_loss_nav_rate",
+                "created_at"
+        ));
+        requirements.put(
+                "stock_scaled_market_institution_capacity_plan",
+                Set.of(
+                        "plan_id", "portfolio_id", "account_id",
+                        "portfolio_code", "investment_style",
+                        "source_policy_version", "target_policy_version",
+                        "symbol", "source_mandate_id",
+                        "source_base_symbol_weight",
+                        "target_base_symbol_weight",
+                        "source_max_portfolio_allocation_rate",
+                        "target_max_portfolio_allocation_rate",
+                        "source_reference_daily_volume",
+                        "target_reference_daily_volume",
+                        "source_daily_participation_rate",
+                        "target_daily_participation_rate",
+                        "target_min_portfolio_allocation_rate",
+                        "target_price_pressure_sensitivity",
+                        "target_momentum_sensitivity",
+                        "target_value_sensitivity",
+                        "target_report_sensitivity", "created_at"
+                )
+        );
+        requirements.put(
+                "stock_scaled_market_role_redistribution_plan",
+                Set.of(
+                        "plan_id", "contract_version",
+                        "role_capacity_plan_id", "status", "open_slot",
+                        "source_business_date", "source_state_version",
+                        "target_cash_buffer",
+                        "target_transfer_quantity",
+                        "target_transfer_amount",
+                        "source_lp_account_count",
+                        "source_lp_opening_cash",
+                        "source_lp_capital_withdrawal",
+                        "recipient_account_count",
+                        "recipient_opening_cash",
+                        "recipient_opening_aum",
+                        "theoretical_minimum_capital_transfer",
+                        "planned_capital_transfer",
+                        "capital_rounding_excess",
+                        "effective_business_date", "state_reason",
+                        "change_reason", "created_by", "created_at",
+                        "scheduled_by", "scheduled_at", "activated_at",
+                        "completed_at", "failed_at",
+                        "failure_message", "updated_at"
+                )
+        );
+        requirements.put(
+                "stock_scaled_market_role_redistribution_symbol_plan",
+                Set.of(
+                        "plan_id", "symbol",
+                        "source_lp_account_id",
+                        "source_lp_participant_id",
+                        "source_lp_mandate_id",
+                        "source_lp_policy_version",
+                        "source_lp_self_trade_group_id",
+                        "source_holding_quantity",
+                        "source_reserved_quantity",
+                        "target_inventory_quantity",
+                        "target_inventory_band_quantity",
+                        "target_final_quantity",
+                        "target_transfer_quantity",
+                        "reference_price", "target_transfer_amount",
+                        "source_opening_cash",
+                        "source_capital_withdrawal",
+                        "source_target_cash",
+                        "capital_remainder_rank", "created_at"
+                )
+        );
+        requirements.put(
+                "stock_scaled_market_role_redistribution_recipient_plan",
+                Set.of(
+                        "plan_id", "account_id",
+                        "participant_category",
+                        "source_self_trade_group_id",
+                        "source_institution_policy_version",
+                        "source_base_stock_allocation_rate",
+                        "source_max_stock_allocation_rate",
+                        "source_cash",
+                        "source_holding_market_value",
+                        "source_aum", "allocation_weight",
+                        "target_cash_buffer",
+                        "base_spendable_cash",
+                        "additional_purchase_budget",
+                        "target_purchase_budget",
+                        "target_purchase_amount",
+                        "target_capital_transfer",
+                        "target_final_cash",
+                        "target_final_aum",
+                        "target_final_stock_market_value",
+                        "target_final_stock_allocation_rate",
+                        "buffer_remainder_rank",
+                        "purchase_remainder_rank", "created_at"
+                )
+        );
+        requirements.put(
+                "stock_scaled_market_role_redistribution_recipient_holding_plan",
+                Set.of(
+                        "plan_id", "account_id", "symbol",
+                        "source_quantity",
+                        "source_reserved_quantity",
+                        "source_average_price",
+                        "reference_price",
+                        "source_market_value", "created_at"
+                )
+        );
+        requirements.put(
+                "stock_scaled_market_role_redistribution_allocation_plan",
+                Set.of(
+                        "plan_id", "symbol", "target_account_id",
+                        "target_quantity", "reference_price",
+                        "target_amount", "remainder_rank", "created_at"
+                )
+        );
+        requirements.put(
+                "stock_scaled_market_role_redistribution_order_link",
+                Set.of(
+                        "order_id", "plan_id", "pair_id", "symbol",
+                        "source_account_id", "target_account_id",
+                        "order_account_id", "side",
+                        "submitted_business_date",
+                        "submitted_quantity", "reference_price",
+                        "created_at"
+                )
+        );
         requirements.put("stock_market_reference_volume_snapshot", Set.of(
                 "simulation_trade_date", "symbol", "reference_daily_volume",
+                "observed_daily_volume", "observed_business_date",
+                "target_daily_volume", "target_contract_version",
                 "tradable_shares", "source", "completed_history_days",
                 "calculated_at", "created_at", "updated_at"
         ));
         requirements.put("stock_auto_participant_policy_revision", Set.of(
-                "policy_version", "status", "effective_trade_date", "runtime_enabled",
+                "policy_version", "behavior_model_version",
+                "status", "effective_trade_date", "runtime_enabled",
                 "runtime_change_reason", "runtime_changed_by", "runtime_changed_at",
                 "policy_json", "created_by", "created_at", "activated_at", "retired_at"
         ));
@@ -1050,6 +1706,44 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "last_decision_at", "last_order_at", "last_result_reason", "last_hold_reason",
                 "optimistic_version", "created_at", "updated_at"
         ));
+        requirements.put("stock_auto_participant_v4_runtime_failure", Set.of(
+                "id", "simulation_trade_date", "failed_at", "failure_stage",
+                "profile_type", "failure_class", "error_message", "created_at"
+        ));
+        requirements.put("stock_auto_participant_v4_calibration_snapshot", Set.of(
+                "close_run_id", "simulation_trade_date", "contract_version",
+                "policy_version", "target_symbol_count", "observed_symbol_count",
+                "engine_participant_count", "represented_participant_count",
+                "population_weight", "observed_participant_state_count",
+                "active_participant_count",
+                "participant_identity_mismatch_count",
+                "target_daily_volume", "observed_daily_volume", "daily_volume_gap",
+                "volume_attainment_rate", "target_daily_turnover_lower",
+                "target_daily_turnover_upper", "observed_daily_turnover",
+                "turnover_band_status", "market_execution_count",
+                "market_submitted_order_count", "market_cancelled_order_count",
+                "session_close_cancelled_order_count",
+                "auto_submitted_order_count", "auto_cancelled_order_count",
+                "basis_order_contract_violation_count",
+                "reference_capacity_mismatch_count",
+                "share_structure_mismatch_count", "next_revision_allowed",
+                "blocker_codes", "created_at", "updated_at"
+        ));
+        requirements.put(
+                "stock_auto_participant_v4_calibration_symbol_snapshot",
+                Set.of(
+                        "close_run_id", "symbol", "calibration_priority",
+                        "target_issued_shares", "observed_issued_shares",
+                        "target_tradable_shares", "observed_tradable_shares",
+                        "target_daily_volume", "observed_daily_volume",
+                        "daily_volume_gap", "target_daily_volume_rate",
+                        "observed_daily_volume_rate", "volume_attainment_rate",
+                        "target_reference_price", "observed_close_price",
+                        "target_daily_turnover", "observed_daily_turnover",
+                        "execution_count", "reference_capacity_matched",
+                        "share_structure_matched", "created_at"
+                )
+        );
         requirements.put("stock_auto_participant_order_schedule", Set.of(
                 "account_id", "user_key", "profile_type", "behavior_model_version",
                 "simulation_trade_date", "next_attention_at", "next_profile_evaluation_at",

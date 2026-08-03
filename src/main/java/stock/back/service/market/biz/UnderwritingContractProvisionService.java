@@ -27,6 +27,7 @@ public class UnderwritingContractProvisionService {
 
     private final JdbcTemplate jdbcTemplate;
     private final JdbcClient jdbcClient;
+    private final MarketRoleParticipantResolver marketRoleParticipantResolver;
     private final SimulationClockService simulationClockService;
     private final MarketLedgerFreezeGuard marketLedgerFreezeGuard;
 
@@ -37,6 +38,8 @@ public class UnderwritingContractProvisionService {
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.jdbcClient = JdbcClient.create(jdbcTemplate);
+        this.marketRoleParticipantResolver =
+                new MarketRoleParticipantResolver(jdbcClient);
         this.simulationClockService = simulationClockService;
         this.marketLedgerFreezeGuard = marketLedgerFreezeGuard;
     }
@@ -57,10 +60,19 @@ public class UnderwritingContractProvisionService {
         );
         requireNoExistingContract(normalizedSymbol);
         PendingAllocation allocation = lockPendingAllocation(normalizedSymbol);
-        MarketParticipant participant = requireParticipant();
+        MarketRoleParticipantResolver.ResolvedParticipant participant =
+                marketRoleParticipantResolver.requireUniqueActiveRole(
+                        PARTICIPANT_CODE,
+                        PARTICIPANT_TYPE,
+                        SELF_TRADE_GROUP_ID
+                );
         LocalDateTime now = clock.simulationDateTime();
 
-        long underwriterAccountId = insertAccount(normalizedSymbol, now);
+        long underwriterAccountId = insertAccount(
+                normalizedSymbol,
+                participant.selfTradeGroupId(),
+                now
+        );
         insertParticipantAccount(
                 participant.id(),
                 underwriterAccountId,
@@ -202,50 +214,23 @@ public class UnderwritingContractProvisionService {
                 ));
     }
 
-    private MarketParticipant requireParticipant() {
-        return jdbcClient.sql(
-                        """
-                        select id, participant_type, status, self_trade_group_id
-                          from stock_market_participant
-                         where participant_code = ?
-                         for update
-                        """
-                )
-                .param(PARTICIPANT_CODE)
-                .query((rs, rowNum) -> new MarketParticipant(
-                        rs.getLong("id"),
-                        rs.getString("participant_type"),
-                        rs.getString("status"),
-                        rs.getString("self_trade_group_id")
-                ))
-                .optional()
-                .filter(participant -> PARTICIPANT_TYPE.equals(
-                        participant.participantType()
-                ))
-                .filter(participant -> "ACTIVE".equals(participant.status()))
-                .filter(participant -> SELF_TRADE_GROUP_ID.equals(
-                        participant.selfTradeGroupId()
-                ))
-                .orElseThrow(() -> StockException.conflict(
-                        "Default issue-underwriter participant is missing or inconsistent"
-                ));
-    }
-
-    private long insertAccount(String symbol, LocalDateTime now) {
-        String userKey = "stock-issue-underwriter-" + symbol.toLowerCase(Locale.ROOT);
+    private long insertAccount(
+            String symbol,
+            String selfTradeGroupId,
+            LocalDateTime now
+    ) {
         return insertWithGeneratedKey(
                 """
                 insert into stock_account(
                     user_key, account_code, status, participant_category,
                     self_trade_group_id, cash_balance, created_at, updated_at
-                ) values (?, ?, 'ACTIVE', 'ISSUE_UNDERWRITER', ?, 0.00, ?, ?)
+                ) values (null, ?, 'ACTIVE', 'ISSUE_UNDERWRITER', ?, 0.00, ?, ?)
                 """,
                 statement -> {
-                    statement.setString(1, userKey);
-                    statement.setString(2, "UW-" + symbol);
-                    statement.setString(3, SELF_TRADE_GROUP_ID);
+                    statement.setString(1, "UW-" + symbol);
+                    statement.setString(2, selfTradeGroupId);
+                    statement.setObject(3, now);
                     statement.setObject(4, now);
-                    statement.setObject(5, now);
                 }
         );
     }
@@ -622,11 +607,4 @@ public class UnderwritingContractProvisionService {
         }
     }
 
-    private record MarketParticipant(
-            long id,
-            String participantType,
-            String status,
-            String selfTradeGroupId
-    ) {
-    }
 }

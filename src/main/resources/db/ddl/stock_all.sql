@@ -282,6 +282,7 @@ CREATE TABLE IF NOT EXISTS stock_account_cash_flow (
       WHEN 'AUTO_PROFILE_RECURRING_DEPOSIT' THEN 1
       WHEN 'AUTO_PARTICIPANT_RECURRING_DEPOSIT' THEN 1
       WHEN 'MARKET_ROLE_TRANSFER' THEN 1
+      WHEN 'SCALED_MARKET_REBASE' THEN 1
       ELSE 0
     END = 1
   )
@@ -634,6 +635,7 @@ CREATE TABLE IF NOT EXISTS stock_order (
   auto_behavior_model_version VARCHAR(20) NULL,
   auto_policy_version BIGINT NULL,
   auto_behavior_event_sequence BIGINT NULL,
+  auto_decision_trace VARCHAR(1000) NULL,
   auto_intent_id BIGINT NULL,
   decision_urgency VARCHAR(30) NULL,
   post_only BOOLEAN NOT NULL DEFAULT FALSE,
@@ -668,6 +670,7 @@ CREATE TABLE IF NOT EXISTS stock_order (
       WHEN 'INSTITUTIONAL_INVESTOR' THEN 1
       WHEN 'LIQUIDITY_PROVIDER' THEN 1
       WHEN 'ISSUE_UNDERWRITER' THEN 1
+      WHEN 'MARKET_RECONSTRUCTION' THEN 1
       ELSE 0
     END = 1
   ),
@@ -684,7 +687,8 @@ CREATE TABLE IF NOT EXISTS stock_order (
   CONSTRAINT chk_stock_order_reserved_cash_non_negative CHECK (reserved_cash >= 0),
   CONSTRAINT chk_stock_order_funding_budget_type CHECK (funding_budget_type IS NULL OR funding_budget_type IN ('PAYDAY', 'DIVIDEND')),
   CONSTRAINT chk_stock_order_auto_behavior_model CHECK (
-    auto_behavior_model_version IS NULL OR auto_behavior_model_version = 'V3'
+    auto_behavior_model_version IS NULL
+    OR auto_behavior_model_version IN ('V3', 'V4')
   ),
   CONSTRAINT chk_stock_order_auto_policy_version CHECK (
     auto_policy_version IS NULL OR auto_policy_version > 0
@@ -738,6 +742,7 @@ CREATE TABLE IF NOT EXISTS stock_order_strategy_origin (
   decision_run_id BIGINT NULL,
   liquidity_mandate_id BIGINT NULL,
   underwriting_contract_id BIGINT NULL,
+  role_transfer_plan_id BIGINT NULL,
   policy_version BIGINT NOT NULL,
   created_at DATETIME NOT NULL,
   PRIMARY KEY (order_id),
@@ -752,6 +757,9 @@ CREATE TABLE IF NOT EXISTS stock_order_strategy_origin (
   ),
   KEY idx_stock_order_strategy_underwriting (
     underwriting_contract_id, order_id
+  ),
+  KEY idx_stock_order_strategy_role_transfer (
+    role_transfer_plan_id, order_id
   ),
   CONSTRAINT chk_stock_order_strategy_origin_type CHECK (
     CASE origin_type
@@ -768,6 +776,7 @@ CREATE TABLE IF NOT EXISTS stock_order_strategy_origin (
       AND decision_run_id IS NOT NULL
       AND liquidity_mandate_id IS NULL
       AND underwriting_contract_id IS NULL
+      AND role_transfer_plan_id IS NULL
     )
     OR (
       origin_type = 'LIQUIDITY_PROVIDER'
@@ -775,6 +784,10 @@ CREATE TABLE IF NOT EXISTS stock_order_strategy_origin (
       AND decision_run_id IS NULL
       AND liquidity_mandate_id IS NOT NULL
       AND underwriting_contract_id IS NULL
+      AND (
+        role_transfer_plan_id IS NULL
+        OR role_transfer_plan_id > 0
+      )
     )
     OR (
       origin_type = 'ISSUE_UNDERWRITER'
@@ -782,6 +795,7 @@ CREATE TABLE IF NOT EXISTS stock_order_strategy_origin (
       AND decision_run_id IS NULL
       AND liquidity_mandate_id IS NULL
       AND underwriting_contract_id IS NOT NULL
+      AND role_transfer_plan_id IS NULL
     )
   ),
   CONSTRAINT chk_stock_order_strategy_policy_version CHECK (policy_version > 0)
@@ -1565,7 +1579,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_order_budget (
 
 CREATE TABLE IF NOT EXISTS stock_auto_participant_profile_config (
   profile_type VARCHAR(40) NOT NULL,
-  behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V3',
+  behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V4',
   news_weight DECIMAL(8,4) DEFAULT NULL,
   momentum_weight DECIMAL(8,4) DEFAULT NULL,
   contrarian_weight DECIMAL(8,4) DEFAULT NULL,
@@ -1628,7 +1642,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_profile_config (
     END = 1
   ),
   CONSTRAINT chk_stock_auto_profile_behavior_model CHECK (
-    behavior_model_version = 'V3'
+    behavior_model_version = 'V4'
   ),
   CONSTRAINT chk_stock_auto_profile_news_weight CHECK (news_weight IS NULL OR (news_weight >= 0 AND news_weight <= 1)),
   CONSTRAINT chk_stock_auto_profile_momentum_weight CHECK (momentum_weight IS NULL OR (momentum_weight >= 0 AND momentum_weight <= 1)),
@@ -2381,7 +2395,7 @@ CREATE TABLE IF NOT EXISTS stock_liquidity_mandate (
     AND max_external_depth_participation_rate > 0
     AND max_external_depth_participation_rate <= 0.250000
     AND daily_execution_participation_rate > 0
-    AND daily_execution_participation_rate <= 0.300000
+    AND daily_execution_participation_rate <= 1.000000
     AND daily_submission_multiplier BETWEEN 1 AND 10
   ),
   CONSTRAINT chk_stock_liquidity_mandate_inventory CHECK (
@@ -2628,10 +2642,1057 @@ CREATE TABLE IF NOT EXISTS stock_order_book_daily_regime (
   CONSTRAINT chk_stock_order_book_daily_regime_aggression CHECK (execution_aggression_pressure between -100 and 100)
 );
 
+CREATE TABLE IF NOT EXISTS stock_scaled_market_contract (
+  contract_version BIGINT NOT NULL AUTO_INCREMENT,
+  reference_market VARCHAR(40) NOT NULL,
+  reference_date DATE NOT NULL,
+  baseline_close_run_id BIGINT NULL,
+  baseline_business_date DATE NULL,
+  market_scale_rate DECIMAL(12,8) NOT NULL,
+  target_mature_symbol_count INT NOT NULL,
+  target_issued_shares BIGINT NOT NULL,
+  target_market_capitalization DECIMAL(24,2) NOT NULL,
+  target_daily_volume BIGINT NOT NULL,
+  target_daily_turnover_lower DECIMAL(24,2) NOT NULL,
+  target_daily_turnover_upper DECIMAL(24,2) NOT NULL,
+  effective_business_date DATE NULL,
+  share_rebase_plan_id BIGINT NULL,
+  price_capital_rebase_plan_id BIGINT NULL,
+  role_capacity_plan_id BIGINT NULL,
+  status VARCHAR(20) NOT NULL,
+  change_reason VARCHAR(500) NOT NULL,
+  created_by VARCHAR(64) NOT NULL,
+  created_at DATETIME NOT NULL,
+  schedule_reason VARCHAR(500) NULL,
+  scheduled_by VARCHAR(64) NULL,
+  scheduled_at DATETIME NULL,
+  activated_at DATETIME NULL,
+  retired_at DATETIME NULL,
+  PRIMARY KEY (contract_version),
+  KEY idx_stock_scaled_market_contract_effective (
+    status, effective_business_date, contract_version
+  ),
+  CONSTRAINT chk_stock_scaled_market_contract_reference CHECK (
+    reference_market <> ''
+  ),
+  CONSTRAINT chk_stock_scaled_market_contract_baseline CHECK (
+    (baseline_close_run_id IS NULL AND baseline_business_date IS NULL)
+    OR (baseline_close_run_id > 0 AND baseline_business_date IS NOT NULL)
+  ),
+  CONSTRAINT chk_stock_scaled_market_contract_scale CHECK (
+    market_scale_rate > 0 AND market_scale_rate <= 1
+  ),
+  CONSTRAINT chk_stock_scaled_market_contract_targets CHECK (
+    target_mature_symbol_count > 0
+    AND target_issued_shares > 0
+    AND target_market_capitalization > 0
+    AND target_daily_volume > 0
+    AND target_daily_turnover_lower > 0
+    AND target_daily_turnover_upper >= target_daily_turnover_lower
+  ),
+  CONSTRAINT chk_stock_scaled_market_contract_status CHECK (
+    status IN ('DRAFT', 'SCHEDULED', 'ACTIVE', 'RETIRED')
+  ),
+  CONSTRAINT chk_stock_scaled_market_contract_dates CHECK (
+    (status = 'DRAFT' AND effective_business_date IS NULL AND activated_at IS NULL)
+    OR (
+      status IN ('SCHEDULED', 'ACTIVE', 'RETIRED')
+      AND effective_business_date IS NOT NULL
+      AND (status = 'SCHEDULED' OR activated_at IS NOT NULL)
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_market_contract_retired CHECK (
+    (status = 'RETIRED' AND retired_at IS NOT NULL)
+    OR (status <> 'RETIRED' AND retired_at IS NULL)
+  ),
+  CONSTRAINT chk_stock_scaled_market_contract_schedule CHECK (
+    (
+      status = 'DRAFT'
+      AND share_rebase_plan_id IS NULL
+      AND price_capital_rebase_plan_id IS NULL
+      AND role_capacity_plan_id IS NULL
+      AND schedule_reason IS NULL
+      AND scheduled_by IS NULL
+      AND scheduled_at IS NULL
+    )
+    OR (
+      status <> 'DRAFT'
+      AND share_rebase_plan_id > 0
+      AND price_capital_rebase_plan_id > 0
+      AND role_capacity_plan_id > 0
+      AND schedule_reason <> ''
+      AND scheduled_by <> ''
+      AND scheduled_at IS NOT NULL
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_market_contract_audit CHECK (
+    change_reason <> '' AND created_by <> ''
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_symbol_target (
+  contract_version BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  target_issued_share_weight DECIMAL(12,8) NOT NULL,
+  target_market_cap_weight DECIMAL(12,8) NOT NULL,
+  target_issued_shares BIGINT NOT NULL,
+  target_tradable_shares BIGINT NOT NULL,
+  target_reference_price DECIMAL(19,2) NOT NULL,
+  target_market_capitalization DECIMAL(24,2) NOT NULL,
+  target_daily_volume BIGINT NOT NULL,
+  pre_rebase_issued_shares BIGINT NULL,
+  pre_rebase_tradable_shares BIGINT NULL,
+  pre_rebase_reference_price DECIMAL(19,2) NULL,
+  distributed_tradable_share_rate DECIMAL(12,8) NOT NULL DEFAULT 0.00000000,
+  lifecycle_status VARCHAR(20) NOT NULL,
+  activation_business_date DATE NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (contract_version, symbol),
+  KEY idx_stock_scaled_market_symbol_target_lookup (
+    symbol, contract_version, lifecycle_status
+  ),
+  CONSTRAINT chk_stock_scaled_market_symbol_target_symbol CHECK (symbol <> ''),
+  CONSTRAINT chk_stock_scaled_market_symbol_target_weights CHECK (
+    target_issued_share_weight > 0
+    AND target_issued_share_weight <= 1
+    AND target_market_cap_weight > 0
+    AND target_market_cap_weight <= 1
+  ),
+  CONSTRAINT chk_stock_scaled_market_symbol_target_shares CHECK (
+    target_issued_shares > 0
+    AND target_tradable_shares > 0
+    AND target_tradable_shares <= target_issued_shares
+  ),
+  CONSTRAINT chk_stock_scaled_market_symbol_target_values CHECK (
+    target_reference_price > 0
+    AND target_market_capitalization > 0
+    AND target_daily_volume > 0
+  ),
+  CONSTRAINT chk_stock_scaled_market_symbol_target_pre_rebase CHECK (
+    (
+      pre_rebase_issued_shares IS NULL
+      AND pre_rebase_tradable_shares IS NULL
+      AND pre_rebase_reference_price IS NULL
+    )
+    OR (
+      pre_rebase_issued_shares > 0
+      AND pre_rebase_issued_shares <= target_issued_shares
+      AND pre_rebase_tradable_shares > 0
+      AND pre_rebase_tradable_shares <= pre_rebase_issued_shares
+      AND pre_rebase_tradable_shares <= target_tradable_shares
+      AND pre_rebase_reference_price > 0
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_market_symbol_target_distribution CHECK (
+    distributed_tradable_share_rate >= 0
+    AND distributed_tradable_share_rate <= 1
+  ),
+  CONSTRAINT chk_stock_scaled_market_symbol_target_lifecycle CHECK (
+    lifecycle_status IN ('PREPARING', 'PRE_OPEN', 'MATURE', 'STRESS', 'RETIRED')
+  ),
+  CONSTRAINT chk_stock_scaled_market_symbol_target_activation CHECK (
+    lifecycle_status = 'PREPARING' OR activation_business_date IS NOT NULL
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_auto_participant_population_contract (
+  contract_version BIGINT NOT NULL,
+  engine_participant_count INT NOT NULL,
+  represented_participant_count BIGINT NOT NULL,
+  population_weight DECIMAL(12,4) NOT NULL,
+  target_auto_participant_aum DECIMAL(24,2) NOT NULL,
+  target_auto_participant_aum_rate DECIMAL(12,8) NOT NULL,
+  capital_basis VARCHAR(40) NOT NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (contract_version),
+  CONSTRAINT chk_stock_auto_population_counts CHECK (
+    engine_participant_count > 0
+    AND represented_participant_count >= engine_participant_count
+    AND population_weight >= 1
+    AND represented_participant_count =
+        engine_participant_count * population_weight
+  ),
+  CONSTRAINT chk_stock_auto_population_capital CHECK (
+    target_auto_participant_aum > 0
+    AND target_auto_participant_aum_rate > 0
+    AND target_auto_participant_aum_rate <= 1
+  ),
+  CONSTRAINT chk_stock_auto_population_basis CHECK (
+    capital_basis IN ('PRESERVE_BASELINE_AUM_RATE', 'EXTERNAL_REFERENCE')
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_symbol_maturity_change (
+  change_id BIGINT NOT NULL AUTO_INCREMENT,
+  contract_version BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  source_lifecycle_status VARCHAR(20) NOT NULL,
+  target_lifecycle_status VARCHAR(20) NOT NULL,
+  source_contract_distributed_share_rate DECIMAL(12,8) NOT NULL,
+  observed_distributed_share_rate DECIMAL(12,8) NOT NULL,
+  source_issued_shares BIGINT NOT NULL,
+  source_tradable_shares BIGINT NOT NULL,
+  source_underwriter_quantity BIGINT NOT NULL,
+  source_close_run_id BIGINT NOT NULL,
+  source_business_date DATE NOT NULL,
+  effective_business_date DATE NOT NULL,
+  change_reason VARCHAR(500) NOT NULL,
+  changed_by VARCHAR(64) NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (change_id),
+  UNIQUE KEY uk_stock_scaled_symbol_maturity_date (
+    contract_version, effective_business_date
+  ),
+  UNIQUE KEY uk_stock_scaled_symbol_maturity_target (
+    contract_version, symbol, target_lifecycle_status
+  ),
+  KEY idx_stock_scaled_symbol_maturity_symbol (
+    symbol, effective_business_date, change_id
+  ),
+  CONSTRAINT chk_stock_scaled_symbol_maturity_lifecycle CHECK (
+    source_lifecycle_status IN ('PREPARING', 'PRE_OPEN', 'STRESS')
+    AND target_lifecycle_status = 'MATURE'
+  ),
+  CONSTRAINT chk_stock_scaled_symbol_maturity_distribution CHECK (
+    source_contract_distributed_share_rate >= 0
+    AND source_contract_distributed_share_rate <= 1
+    AND observed_distributed_share_rate = 1
+  ),
+  CONSTRAINT chk_stock_scaled_symbol_maturity_source CHECK (
+    source_issued_shares > 0
+    AND source_tradable_shares > 0
+    AND source_tradable_shares <= source_issued_shares
+    AND source_underwriter_quantity = 0
+    AND source_close_run_id > 0
+  ),
+  CONSTRAINT chk_stock_scaled_symbol_maturity_audit CHECK (
+    symbol <> '' AND change_reason <> '' AND changed_by <> ''
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_rebase_plan (
+  plan_id BIGINT NOT NULL AUTO_INCREMENT,
+  contract_version BIGINT NOT NULL,
+  rebase_stage VARCHAR(30) NOT NULL,
+  source_close_run_id BIGINT NOT NULL,
+  source_business_date DATE NOT NULL,
+  source_state_version BIGINT NOT NULL,
+  effective_business_date DATE NULL,
+  status VARCHAR(20) NOT NULL,
+  target_numeric_value DECIMAL(24,8) NOT NULL,
+  target_numeric_unit VARCHAR(30) NOT NULL,
+  change_reason VARCHAR(500) NOT NULL,
+  created_by VARCHAR(64) NOT NULL,
+  created_at DATETIME NOT NULL,
+  scheduled_at DATETIME NULL,
+  scheduled_by VARCHAR(64) NULL,
+  applied_at DATETIME NULL,
+  failed_at DATETIME NULL,
+  failure_message VARCHAR(1000) NULL,
+  PRIMARY KEY (plan_id),
+  KEY idx_stock_scaled_rebase_plan_contract (
+    contract_version, rebase_stage, status, plan_id
+  ),
+  KEY idx_stock_scaled_rebase_plan_effective (
+    status, effective_business_date, plan_id
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_plan_stage CHECK (
+    rebase_stage IN (
+      'SHARE_STRUCTURE', 'PRICE_CAPITAL', 'MARKET_ROLE_CAPACITY'
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_plan_status CHECK (
+    status IN (
+      'DRAFT', 'SCHEDULED', 'APPLYING', 'APPLIED', 'FAILED', 'CANCELLED'
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_plan_source CHECK (
+    source_close_run_id > 0 AND source_state_version >= 0
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_plan_target CHECK (
+    target_numeric_value > 0
+    AND target_numeric_unit IN (
+      'SHARES', 'WEIGHTED_PRICE_KRW', 'DAILY_VOLUME'
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_plan_dates CHECK (
+    (status = 'DRAFT' AND effective_business_date IS NULL AND scheduled_at IS NULL)
+    OR (
+      status IN ('SCHEDULED', 'APPLYING', 'APPLIED', 'FAILED', 'CANCELLED')
+      AND effective_business_date IS NOT NULL
+      AND scheduled_at IS NOT NULL
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_plan_terminal CHECK (
+    (status = 'APPLIED' AND applied_at IS NOT NULL AND failed_at IS NULL)
+    OR (status = 'FAILED' AND failed_at IS NOT NULL AND applied_at IS NULL)
+    OR (
+      status NOT IN ('APPLIED', 'FAILED')
+      AND applied_at IS NULL
+      AND failed_at IS NULL
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_plan_failure CHECK (
+    (status = 'FAILED' AND failure_message IS NOT NULL AND failure_message <> '')
+    OR (status <> 'FAILED' AND failure_message IS NULL)
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_plan_audit CHECK (
+    change_reason <> '' AND created_by <> ''
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_rebase_symbol_plan (
+  plan_id BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  source_issued_shares BIGINT NOT NULL,
+  source_tradable_shares BIGINT NOT NULL,
+  source_reference_price DECIMAL(19,2) NOT NULL,
+  source_initial_price DECIMAL(19,2) NULL,
+  source_previous_close DECIMAL(19,2) NULL,
+  source_price_provider VARCHAR(40) NULL,
+  source_price_time DATETIME NULL,
+  source_holding_quantity BIGINT NOT NULL,
+  source_holder_count BIGINT NOT NULL,
+  source_reserved_quantity BIGINT NOT NULL,
+  source_underwriter_quantity BIGINT NOT NULL,
+  target_issued_shares BIGINT NOT NULL,
+  target_tradable_shares BIGINT NOT NULL,
+  target_reference_price DECIMAL(19,2) NOT NULL,
+  target_market_capitalization DECIMAL(24,2) NOT NULL,
+  issued_share_delta BIGINT NOT NULL,
+  tradable_share_delta BIGINT NOT NULL,
+  current_holding_reconciled BIT NOT NULL,
+  current_structure_matches_source BIT NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id, symbol),
+  KEY idx_stock_scaled_rebase_symbol_lookup (symbol, plan_id),
+  CONSTRAINT chk_stock_scaled_rebase_symbol_source CHECK (
+    source_issued_shares > 0
+    AND source_tradable_shares >= 0
+    AND source_tradable_shares <= source_issued_shares
+    AND source_reference_price > 0
+    AND source_holding_quantity >= 0
+    AND source_holder_count >= 0
+    AND source_reserved_quantity >= 0
+    AND source_underwriter_quantity >= 0
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_symbol_price_source CHECK (
+    (
+      source_initial_price IS NULL
+      AND source_previous_close IS NULL
+      AND source_price_provider IS NULL
+      AND source_price_time IS NULL
+    )
+    OR (
+      source_initial_price > 0
+      AND source_previous_close >= 0
+      AND source_price_provider IS NOT NULL
+      AND source_price_provider <> ''
+      AND source_price_time IS NOT NULL
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_symbol_target CHECK (
+    target_issued_shares > 0
+    AND target_tradable_shares > 0
+    AND target_tradable_shares <= target_issued_shares
+    AND target_reference_price > 0
+    AND target_market_capitalization > 0
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_symbol_delta CHECK (
+    target_issued_shares - source_issued_shares = issued_share_delta
+    AND target_tradable_shares - source_tradable_shares = tradable_share_delta
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_rebase_holding_plan (
+  plan_id BIGINT NOT NULL,
+  account_id BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  allocation_bucket VARCHAR(32) NOT NULL,
+  source_quantity BIGINT NOT NULL,
+  target_quantity BIGINT NOT NULL,
+  quantity_delta BIGINT NOT NULL,
+  source_reserved_quantity BIGINT NOT NULL,
+  source_average_price DECIMAL(19,2) NOT NULL,
+  target_average_price DECIMAL(19,2) NOT NULL,
+  remainder_rank BIGINT NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id, account_id, symbol),
+  KEY idx_stock_scaled_rebase_holding_symbol (
+    plan_id, symbol, allocation_bucket, remainder_rank, account_id
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_holding_bucket CHECK (
+    allocation_bucket IN ('TRADABLE', 'LOCKED', 'UNCHANGED_NEW_LISTING')
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_holding_quantity CHECK (
+    source_quantity >= 0
+    AND target_quantity >= 0
+    AND target_quantity - source_quantity = quantity_delta
+    AND source_reserved_quantity = 0
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_holding_price CHECK (
+    source_average_price > 0 AND target_average_price > 0
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_holding_rank CHECK (
+    remainder_rank >= 0
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_rebase_capital_cohort_plan (
+  plan_id BIGINT NOT NULL,
+  participant_category VARCHAR(30) NOT NULL,
+  capital_basis VARCHAR(40) NOT NULL,
+  current_account_count BIGINT NOT NULL,
+  baseline_account_count BIGINT NOT NULL,
+  source_cash DECIMAL(24,2) NOT NULL,
+  baseline_cash DECIMAL(24,2) NOT NULL,
+  baseline_holding_market_value DECIMAL(24,2) NOT NULL,
+  baseline_aum DECIMAL(24,2) NOT NULL,
+  baseline_market_capitalization DECIMAL(24,2) NOT NULL,
+  target_aum_rate DECIMAL(16,10) NULL,
+  target_aum DECIMAL(24,2) NOT NULL,
+  target_holding_market_value DECIMAL(24,2) NOT NULL,
+  target_cash DECIMAL(24,2) NOT NULL,
+  cash_delta DECIMAL(24,2) NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id, participant_category),
+  CONSTRAINT chk_stock_scaled_rebase_capital_category CHECK (
+    participant_category IN (
+      'MANUAL_PARTICIPANT', 'AUTO_PARTICIPANT',
+      'INSTITUTIONAL_INVESTOR', 'LIQUIDITY_PROVIDER',
+      'ISSUE_UNDERWRITER', 'SYSTEM_CUSTODY'
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_capital_basis CHECK (
+    capital_basis IN (
+      'PRESERVE_BASELINE_AUM_RATE',
+      'CONTRACT_TARGET_AUM',
+      'PRESERVE_SOURCE_CASH'
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_capital_counts CHECK (
+    current_account_count > 0
+    AND baseline_account_count >= 0
+    AND baseline_account_count <= current_account_count
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_capital_source CHECK (
+    source_cash >= 0
+    AND baseline_cash >= 0
+    AND baseline_holding_market_value >= 0
+    AND baseline_aum = baseline_cash + baseline_holding_market_value
+    AND baseline_market_capitalization > 0
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_capital_target CHECK (
+    target_aum >= 0
+    AND target_holding_market_value >= 0
+    AND target_cash >= 0
+    AND target_aum = target_holding_market_value + target_cash
+    AND target_cash - source_cash = cash_delta
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_capital_rate CHECK (
+    (
+      capital_basis = 'PRESERVE_SOURCE_CASH'
+      AND target_aum_rate IS NULL
+      AND target_cash = source_cash
+    )
+    OR (
+      capital_basis IN (
+        'PRESERVE_BASELINE_AUM_RATE', 'CONTRACT_TARGET_AUM'
+      )
+      AND target_aum_rate IS NOT NULL
+      AND target_aum_rate >= 0
+    )
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_rebase_account_plan (
+  plan_id BIGINT NOT NULL,
+  account_id BIGINT NOT NULL,
+  account_status VARCHAR(20) NOT NULL,
+  participant_category VARCHAR(30) NOT NULL,
+  baseline_snapshot_present BIT NOT NULL,
+  source_cash_balance DECIMAL(19,2) NOT NULL,
+  baseline_cash_balance DECIMAL(19,2) NOT NULL,
+  baseline_holding_market_value DECIMAL(24,2) NOT NULL,
+  baseline_aum DECIMAL(24,2) NOT NULL,
+  target_holding_market_value DECIMAL(24,2) NOT NULL,
+  target_cash_balance DECIMAL(19,2) NOT NULL,
+  cash_delta DECIMAL(19,2) NOT NULL,
+  allocation_basis VARCHAR(30) NOT NULL,
+  allocation_weight DECIMAL(24,2) NOT NULL,
+  remainder_rank BIGINT NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id, account_id),
+  KEY idx_stock_scaled_rebase_account_category (
+    plan_id, participant_category, remainder_rank, account_id
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_account_status CHECK (
+    account_status IN ('ACTIVE', 'DETACHED')
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_account_category CHECK (
+    participant_category IN (
+      'MANUAL_PARTICIPANT', 'AUTO_PARTICIPANT',
+      'INSTITUTIONAL_INVESTOR', 'LIQUIDITY_PROVIDER',
+      'ISSUE_UNDERWRITER', 'SYSTEM_CUSTODY'
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_account_values CHECK (
+    source_cash_balance >= 0
+    AND baseline_cash_balance >= 0
+    AND baseline_holding_market_value >= 0
+    AND baseline_aum = baseline_cash_balance + baseline_holding_market_value
+    AND target_holding_market_value >= 0
+    AND target_cash_balance >= 0
+    AND target_cash_balance - source_cash_balance = cash_delta
+    AND allocation_weight >= 0
+    AND remainder_rank >= 0
+  ),
+  CONSTRAINT chk_stock_scaled_rebase_account_basis CHECK (
+    allocation_basis IN (
+      'BASELINE_CASH', 'CURRENT_CASH', 'EQUAL',
+      'PRESERVE_SOURCE_CASH'
+    )
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_role_capacity_plan (
+  plan_id BIGINT NOT NULL,
+  price_capital_plan_id BIGINT NOT NULL,
+  target_liquidity_mandate_count INT NOT NULL,
+  target_auto_market_config_count INT NOT NULL,
+  target_institution_portfolio_count INT NOT NULL,
+  target_institution_mandate_count INT NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id),
+  UNIQUE KEY uk_stock_scaled_role_price_plan (
+    price_capital_plan_id
+  ),
+  CONSTRAINT chk_stock_scaled_role_capacity_counts CHECK (
+    price_capital_plan_id > 0
+    AND target_liquidity_mandate_count > 0
+    AND target_auto_market_config_count =
+        target_liquidity_mandate_count
+    AND target_institution_portfolio_count > 0
+    AND target_institution_mandate_count =
+        target_institution_portfolio_count
+        * target_liquidity_mandate_count
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_auto_market_capacity_plan (
+  plan_id BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  source_enabled BOOLEAN NOT NULL,
+  source_max_order_quantity INT NOT NULL,
+  target_max_order_quantity INT NOT NULL,
+  source_order_ttl_seconds INT NOT NULL,
+  source_tradable_shares BIGINT NOT NULL,
+  target_tradable_shares BIGINT NOT NULL,
+  max_order_float_rate DECIMAL(16,10) NOT NULL,
+  target_daily_volume BIGINT NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id, symbol),
+  CONSTRAINT chk_stock_scaled_auto_market_capacity_source CHECK (
+    source_enabled = TRUE
+    AND source_max_order_quantity > 0
+    AND source_order_ttl_seconds > 0
+    AND source_tradable_shares > 0
+  ),
+  CONSTRAINT chk_stock_scaled_auto_market_capacity_target CHECK (
+    target_max_order_quantity > 0
+    AND target_max_order_quantity <= target_tradable_shares
+    AND target_tradable_shares > 0
+    AND target_daily_volume > 0
+    AND max_order_float_rate > 0
+    AND max_order_float_rate <= 1
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_lp_capacity_plan (
+  plan_id BIGINT NOT NULL,
+  mandate_id BIGINT NOT NULL,
+  account_id BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  source_policy_version BIGINT NOT NULL,
+  target_policy_version BIGINT NOT NULL,
+  source_reference_daily_volume BIGINT NOT NULL,
+  target_reference_daily_volume BIGINT NOT NULL,
+  source_max_order_quantity BIGINT NOT NULL,
+  target_max_order_quantity BIGINT NOT NULL,
+  source_target_inventory_quantity BIGINT NOT NULL,
+  target_target_inventory_quantity BIGINT NOT NULL,
+  source_inventory_band_quantity BIGINT NOT NULL,
+  target_inventory_band_quantity BIGINT NOT NULL,
+  source_daily_loss_limit_amount DECIMAL(19,2) NOT NULL,
+  target_daily_loss_limit_amount DECIMAL(19,2) NOT NULL,
+  source_tradable_shares BIGINT NOT NULL,
+  target_tradable_shares BIGINT NOT NULL,
+  source_holding_quantity BIGINT NOT NULL,
+  source_reserved_quantity BIGINT NOT NULL,
+  source_account_nav DECIMAL(24,2) NOT NULL,
+  target_account_nav DECIMAL(24,2) NOT NULL,
+  inventory_band_float_rate DECIMAL(16,10) NOT NULL,
+  daily_loss_nav_rate DECIMAL(16,10) NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id, mandate_id),
+  UNIQUE KEY uk_stock_scaled_lp_capacity_symbol (
+    plan_id, symbol
+  ),
+  KEY idx_stock_scaled_lp_capacity_account (
+    plan_id, account_id, symbol
+  ),
+  CONSTRAINT chk_stock_scaled_lp_capacity_version CHECK (
+    source_policy_version > 0
+    AND target_policy_version = source_policy_version + 1
+  ),
+  CONSTRAINT chk_stock_scaled_lp_capacity_volume CHECK (
+    source_reference_daily_volume > 0
+    AND target_reference_daily_volume > 0
+    AND source_max_order_quantity > 0
+    AND target_max_order_quantity > 0
+    AND target_max_order_quantity <= target_inventory_band_quantity
+  ),
+  CONSTRAINT chk_stock_scaled_lp_capacity_inventory CHECK (
+    source_target_inventory_quantity >= 0
+    AND target_target_inventory_quantity >= 0
+    AND source_inventory_band_quantity > 0
+    AND target_inventory_band_quantity > 0
+    AND source_tradable_shares > 0
+    AND target_tradable_shares > 0
+    AND source_holding_quantity >= 0
+    AND source_reserved_quantity >= 0
+    AND source_reserved_quantity <= source_holding_quantity
+    AND target_target_inventory_quantity
+        + target_inventory_band_quantity <= target_tradable_shares
+  ),
+  CONSTRAINT chk_stock_scaled_lp_capacity_risk CHECK (
+    source_daily_loss_limit_amount > 0
+    AND target_daily_loss_limit_amount > 0
+    AND source_account_nav > 0
+    AND target_account_nav > 0
+    AND inventory_band_float_rate > 0
+    AND inventory_band_float_rate <= 1
+    AND daily_loss_nav_rate > 0
+    AND daily_loss_nav_rate <= 0.1000000000
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_institution_capacity_plan (
+  plan_id BIGINT NOT NULL,
+  portfolio_id BIGINT NOT NULL,
+  account_id BIGINT NOT NULL,
+  portfolio_code VARCHAR(64) NOT NULL,
+  investment_style VARCHAR(40) NOT NULL,
+  source_policy_version BIGINT NOT NULL,
+  target_policy_version BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  source_mandate_id BIGINT NULL,
+  source_base_symbol_weight DECIMAL(8,6) NULL,
+  target_base_symbol_weight DECIMAL(8,6) NOT NULL,
+  source_max_portfolio_allocation_rate DECIMAL(8,6) NULL,
+  target_max_portfolio_allocation_rate DECIMAL(8,6) NOT NULL,
+  source_reference_daily_volume BIGINT NULL,
+  target_reference_daily_volume BIGINT NOT NULL,
+  source_daily_participation_rate DECIMAL(8,6) NULL,
+  target_daily_participation_rate DECIMAL(8,6) NOT NULL,
+  target_min_portfolio_allocation_rate DECIMAL(8,6) NOT NULL,
+  target_price_pressure_sensitivity DECIMAL(8,6) NOT NULL,
+  target_momentum_sensitivity DECIMAL(8,6) NOT NULL,
+  target_value_sensitivity DECIMAL(8,6) NOT NULL,
+  target_report_sensitivity DECIMAL(8,6) NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id, portfolio_id, symbol),
+  KEY idx_stock_scaled_institution_capacity_symbol (
+    plan_id, symbol, portfolio_id
+  ),
+  CONSTRAINT chk_stock_scaled_institution_capacity_version CHECK (
+    source_policy_version > 0
+    AND target_policy_version = source_policy_version + 1
+  ),
+  CONSTRAINT chk_stock_scaled_institution_capacity_source CHECK (
+    (
+      source_mandate_id IS NULL
+      AND source_base_symbol_weight IS NULL
+      AND source_max_portfolio_allocation_rate IS NULL
+      AND source_reference_daily_volume IS NULL
+      AND source_daily_participation_rate IS NULL
+    )
+    OR (
+      source_mandate_id > 0
+      AND source_base_symbol_weight > 0
+      AND source_max_portfolio_allocation_rate > 0
+      AND source_reference_daily_volume > 0
+      AND source_daily_participation_rate > 0
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_institution_capacity_target CHECK (
+    target_base_symbol_weight > 0
+    AND target_base_symbol_weight <= 1
+    AND target_min_portfolio_allocation_rate >= 0
+    AND target_max_portfolio_allocation_rate
+        >= target_min_portfolio_allocation_rate
+    AND target_max_portfolio_allocation_rate <= 1
+    AND target_reference_daily_volume > 0
+    AND target_daily_participation_rate > 0
+    AND target_daily_participation_rate <= 0.200000
+  ),
+  CONSTRAINT chk_stock_scaled_institution_capacity_sensitivity CHECK (
+    target_price_pressure_sensitivity BETWEEN -1 AND 1
+    AND target_momentum_sensitivity BETWEEN -1 AND 1
+    AND target_value_sensitivity BETWEEN -1 AND 1
+    AND target_report_sensitivity BETWEEN -1 AND 1
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_role_redistribution_plan (
+  plan_id BIGINT NOT NULL AUTO_INCREMENT,
+  contract_version BIGINT NOT NULL,
+  role_capacity_plan_id BIGINT NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
+  open_slot TINYINT NULL DEFAULT 1,
+  source_business_date DATE NOT NULL,
+  source_state_version BIGINT NOT NULL,
+  target_cash_buffer DECIMAL(24,2) NOT NULL,
+  target_transfer_quantity BIGINT NOT NULL,
+  target_transfer_amount DECIMAL(24,2) NOT NULL,
+  source_lp_account_count INT NOT NULL,
+  source_lp_opening_cash DECIMAL(24,2) NOT NULL,
+  source_lp_capital_withdrawal DECIMAL(24,2) NOT NULL,
+  recipient_account_count INT NOT NULL,
+  recipient_opening_cash DECIMAL(24,2) NOT NULL,
+  recipient_opening_aum DECIMAL(24,2) NOT NULL,
+  theoretical_minimum_capital_transfer DECIMAL(24,2) NOT NULL,
+  planned_capital_transfer DECIMAL(24,2) NOT NULL,
+  capital_rounding_excess DECIMAL(24,2) NOT NULL,
+  effective_business_date DATE NULL,
+  state_reason VARCHAR(80) NOT NULL DEFAULT 'DRAFT_CREATED',
+  change_reason VARCHAR(500) NOT NULL,
+  created_by VARCHAR(64) NOT NULL,
+  created_at DATETIME NOT NULL,
+  scheduled_by VARCHAR(64) NULL,
+  scheduled_at DATETIME NULL,
+  activated_at DATETIME NULL,
+  completed_at DATETIME NULL,
+  failed_at DATETIME NULL,
+  failure_message VARCHAR(1000) NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id),
+  UNIQUE KEY uk_stock_scaled_role_redistribution_open_slot (
+    open_slot
+  ),
+  UNIQUE KEY uk_stock_scaled_role_redistribution_capacity (
+    role_capacity_plan_id
+  ),
+  KEY idx_stock_scaled_role_redistribution_due (
+    status, effective_business_date, plan_id
+  ),
+  KEY idx_stock_scaled_role_redistribution_contract (
+    contract_version, status, plan_id
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_status CHECK (
+    status IN ('DRAFT', 'SCHEDULED', 'ACTIVE', 'COMPLETED', 'FAILED')
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_open_slot CHECK (
+    (
+      status IN ('DRAFT', 'SCHEDULED', 'ACTIVE')
+      AND open_slot = 1
+    )
+    OR (
+      status IN ('COMPLETED', 'FAILED')
+      AND open_slot IS NULL
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_source CHECK (
+    contract_version > 0
+    AND role_capacity_plan_id > 0
+    AND source_state_version >= 0
+    AND source_lp_account_count > 0
+    AND source_lp_opening_cash >= source_lp_capital_withdrawal
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_target CHECK (
+    target_cash_buffer > 0
+    AND target_transfer_quantity > 0
+    AND target_transfer_amount > 0
+    AND recipient_account_count > 0
+    AND recipient_opening_cash >= 0
+    AND recipient_opening_aum > 0
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_capital CHECK (
+    theoretical_minimum_capital_transfer >= 0
+    AND planned_capital_transfer >= theoretical_minimum_capital_transfer
+    AND source_lp_capital_withdrawal = planned_capital_transfer
+    AND capital_rounding_excess =
+        planned_capital_transfer
+        - theoretical_minimum_capital_transfer
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_schedule CHECK (
+    (
+      status = 'DRAFT'
+      AND effective_business_date IS NULL
+      AND scheduled_by IS NULL
+      AND scheduled_at IS NULL
+    )
+    OR (
+      status <> 'DRAFT'
+      AND effective_business_date IS NOT NULL
+      AND scheduled_by IS NOT NULL
+      AND scheduled_by <> ''
+      AND scheduled_at IS NOT NULL
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_reason CHECK (
+    state_reason <> ''
+    AND change_reason <> ''
+    AND created_by <> ''
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_role_redistribution_symbol_plan (
+  plan_id BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  source_lp_account_id BIGINT NOT NULL,
+  source_lp_participant_id BIGINT NOT NULL,
+  source_lp_mandate_id BIGINT NOT NULL,
+  source_lp_policy_version BIGINT NOT NULL,
+  source_lp_self_trade_group_id VARCHAR(80) NOT NULL,
+  source_holding_quantity BIGINT NOT NULL,
+  source_reserved_quantity BIGINT NOT NULL,
+  target_inventory_quantity BIGINT NOT NULL,
+  target_inventory_band_quantity BIGINT NOT NULL,
+  target_final_quantity BIGINT NOT NULL,
+  target_transfer_quantity BIGINT NOT NULL,
+  reference_price DECIMAL(19,2) NOT NULL,
+  target_transfer_amount DECIMAL(24,2) NOT NULL,
+  source_opening_cash DECIMAL(19,2) NOT NULL,
+  source_capital_withdrawal DECIMAL(19,2) NOT NULL,
+  source_target_cash DECIMAL(19,2) NOT NULL,
+  capital_remainder_rank BIGINT NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id, symbol),
+  UNIQUE KEY uk_stock_scaled_role_redistribution_lp_account (
+    plan_id, source_lp_account_id
+  ),
+  KEY idx_stock_scaled_role_redistribution_lp_mandate (
+    plan_id, source_lp_mandate_id
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_symbol_source CHECK (
+    symbol <> ''
+    AND source_lp_account_id > 0
+    AND source_lp_participant_id > 0
+    AND source_lp_mandate_id > 0
+    AND source_lp_policy_version > 0
+    AND source_lp_self_trade_group_id <> ''
+    AND source_holding_quantity > 0
+    AND source_reserved_quantity >= 0
+    AND source_reserved_quantity <= source_holding_quantity
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_symbol_quantity CHECK (
+    target_inventory_quantity >= 0
+    AND target_inventory_band_quantity > 0
+    AND target_final_quantity
+        + target_inventory_band_quantity >= target_inventory_quantity
+    AND target_final_quantity <=
+        target_inventory_quantity + target_inventory_band_quantity
+    AND target_transfer_quantity =
+        source_holding_quantity - target_final_quantity
+    AND target_transfer_quantity >= 0
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_symbol_amount CHECK (
+    reference_price > 0
+    AND target_transfer_amount =
+        reference_price * target_transfer_quantity
+    AND source_opening_cash >= source_capital_withdrawal
+    AND source_target_cash =
+        source_opening_cash - source_capital_withdrawal
+    AND capital_remainder_rank > 0
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_role_redistribution_recipient_plan (
+  plan_id BIGINT NOT NULL,
+  account_id BIGINT NOT NULL,
+  participant_category VARCHAR(40) NOT NULL,
+  source_self_trade_group_id VARCHAR(80) NOT NULL,
+  source_institution_policy_version BIGINT NOT NULL,
+  source_base_stock_allocation_rate DECIMAL(8,6) NOT NULL,
+  source_max_stock_allocation_rate DECIMAL(8,6) NOT NULL,
+  source_cash DECIMAL(19,2) NOT NULL,
+  source_holding_market_value DECIMAL(24,2) NOT NULL,
+  source_aum DECIMAL(24,2) NOT NULL,
+  allocation_weight DECIMAL(18,12) NOT NULL,
+  target_cash_buffer DECIMAL(19,2) NOT NULL,
+  base_spendable_cash DECIMAL(19,2) NOT NULL,
+  additional_purchase_budget DECIMAL(19,2) NOT NULL,
+  target_purchase_budget DECIMAL(19,2) NOT NULL,
+  target_purchase_amount DECIMAL(24,2) NOT NULL,
+  target_capital_transfer DECIMAL(19,2) NOT NULL,
+  target_final_cash DECIMAL(19,2) NOT NULL,
+  target_final_aum DECIMAL(24,2) NOT NULL,
+  target_final_stock_market_value DECIMAL(24,2) NOT NULL,
+  target_final_stock_allocation_rate DECIMAL(18,12) NOT NULL,
+  buffer_remainder_rank BIGINT NOT NULL,
+  purchase_remainder_rank BIGINT NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id, account_id),
+  KEY idx_stock_scaled_role_redistribution_recipient_category (
+    plan_id, participant_category, account_id
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_recipient_category CHECK (
+    participant_category IN (
+      'AUTO_PARTICIPANT', 'INSTITUTIONAL_INVESTOR'
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_recipient_source CHECK (
+    account_id > 0
+    AND source_self_trade_group_id <> ''
+    AND source_institution_policy_version > 0
+    AND source_base_stock_allocation_rate >= 0
+    AND source_max_stock_allocation_rate
+        >= source_base_stock_allocation_rate
+    AND source_max_stock_allocation_rate <= 1
+    AND source_cash >= 0
+    AND source_holding_market_value >= 0
+    AND source_aum = source_cash + source_holding_market_value
+    AND source_aum > 0
+    AND allocation_weight > 0
+    AND allocation_weight <= 1
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_recipient_budget CHECK (
+    target_cash_buffer >= 0
+    AND base_spendable_cash >= 0
+    AND additional_purchase_budget >= 0
+    AND target_purchase_budget =
+        base_spendable_cash + additional_purchase_budget
+    AND target_purchase_amount >= 0
+    AND target_capital_transfer >= 0
+    AND target_final_cash =
+        source_cash + target_capital_transfer - target_purchase_amount
+    AND target_final_cash >= target_cash_buffer
+    AND target_final_aum = source_aum + target_capital_transfer
+    AND target_final_stock_market_value =
+        source_holding_market_value + target_purchase_amount
+    AND target_final_stock_allocation_rate >= 0
+    AND target_final_stock_allocation_rate
+        <= source_max_stock_allocation_rate
+    AND target_final_stock_market_value <=
+        target_final_aum * source_max_stock_allocation_rate
+    AND buffer_remainder_rank > 0
+    AND purchase_remainder_rank > 0
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_role_redistribution_recipient_holding_plan (
+  plan_id BIGINT NOT NULL,
+  account_id BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  source_quantity BIGINT NOT NULL,
+  source_reserved_quantity BIGINT NOT NULL,
+  source_average_price DECIMAL(19,2) NOT NULL,
+  reference_price DECIMAL(19,2) NOT NULL,
+  source_market_value DECIMAL(24,2) NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id, account_id, symbol),
+  KEY idx_stock_scaled_role_redistribution_holding_symbol (
+    plan_id, symbol, account_id
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_holding_identity CHECK (
+    plan_id > 0
+    AND account_id > 0
+    AND symbol <> ''
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_holding_quantity CHECK (
+    source_quantity >= 0
+    AND source_reserved_quantity >= 0
+    AND source_reserved_quantity <= source_quantity
+    AND source_average_price >= 0
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_holding_value CHECK (
+    reference_price > 0
+    AND source_market_value = reference_price * source_quantity
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_role_redistribution_allocation_plan (
+  plan_id BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  target_account_id BIGINT NOT NULL,
+  target_quantity BIGINT NOT NULL,
+  reference_price DECIMAL(19,2) NOT NULL,
+  target_amount DECIMAL(24,2) NOT NULL,
+  remainder_rank BIGINT NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id, symbol, target_account_id),
+  KEY idx_stock_scaled_role_redistribution_target_account (
+    plan_id, target_account_id, symbol
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_allocation CHECK (
+    symbol <> ''
+    AND target_account_id > 0
+    AND target_quantity > 0
+    AND reference_price > 0
+    AND target_amount = reference_price * target_quantity
+    AND remainder_rank > 0
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_role_redistribution_order_link (
+  order_id BIGINT NOT NULL,
+  plan_id BIGINT NOT NULL,
+  pair_id VARCHAR(64) NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  source_account_id BIGINT NOT NULL,
+  target_account_id BIGINT NOT NULL,
+  order_account_id BIGINT NOT NULL,
+  side VARCHAR(10) NOT NULL,
+  submitted_business_date DATE NOT NULL,
+  submitted_quantity BIGINT NOT NULL,
+  reference_price DECIMAL(19,2) NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (order_id),
+  UNIQUE KEY uk_stock_scaled_role_redistribution_pair_side (
+    pair_id, side
+  ),
+  KEY idx_stock_scaled_role_redistribution_order_allocation (
+    plan_id, symbol, target_account_id, side, order_id
+  ),
+  KEY idx_stock_scaled_role_redistribution_order_daily (
+    plan_id, submitted_business_date, symbol, side, order_id
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_order_identity CHECK (
+    plan_id > 0
+    AND pair_id <> ''
+    AND symbol <> ''
+    AND source_account_id > 0
+    AND target_account_id > 0
+    AND source_account_id <> target_account_id
+    AND order_account_id > 0
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_order_side CHECK (
+    (
+      side = 'SELL'
+      AND order_account_id = source_account_id
+    )
+    OR (
+      side = 'BUY'
+      AND order_account_id = target_account_id
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_role_redistribution_order_value CHECK (
+    submitted_quantity > 0
+    AND reference_price > 0
+  )
+);
+
 CREATE TABLE IF NOT EXISTS stock_market_reference_volume_snapshot (
   simulation_trade_date DATE NOT NULL,
   symbol VARCHAR(20) NOT NULL,
   reference_daily_volume BIGINT NOT NULL,
+  observed_daily_volume BIGINT NULL,
+  observed_business_date DATE NULL,
+  target_daily_volume BIGINT NULL,
+  target_contract_version BIGINT NULL,
   tradable_shares BIGINT NOT NULL,
   source VARCHAR(40) NOT NULL,
   completed_history_days INT NOT NULL,
@@ -2644,14 +3705,28 @@ CREATE TABLE IF NOT EXISTS stock_market_reference_volume_snapshot (
   ),
   CONSTRAINT chk_stock_market_reference_volume_quantity CHECK (
     reference_daily_volume > 0
+    AND (observed_daily_volume IS NULL OR observed_daily_volume >= 0)
+    AND (target_daily_volume IS NULL OR target_daily_volume > 0)
     AND tradable_shares > 0
     AND completed_history_days BETWEEN 0 AND 20
+  ),
+  CONSTRAINT chk_stock_market_reference_volume_observed CHECK (
+    (observed_daily_volume IS NULL AND observed_business_date IS NULL)
+    OR (observed_daily_volume IS NOT NULL AND observed_business_date IS NOT NULL)
+  ),
+  CONSTRAINT chk_stock_market_reference_volume_target CHECK (
+    (target_daily_volume IS NULL AND target_contract_version IS NULL)
+    OR (target_daily_volume IS NOT NULL AND target_contract_version IS NOT NULL)
   ),
   CONSTRAINT chk_stock_market_reference_volume_source CHECK (
     CASE source
       WHEN 'FLOAT_FALLBACK' THEN 1
       WHEN 'COMPLETED_20_DAY_ADV' THEN 1
       WHEN 'ON_DEMAND_FLOAT_FALLBACK' THEN 1
+      WHEN 'LATEST_COMPLETED_DAY' THEN 1
+      WHEN 'NEW_LISTING_BOOTSTRAP' THEN 1
+      WHEN 'ON_DEMAND_NEW_LISTING_BOOTSTRAP' THEN 1
+      WHEN 'EXTERNAL_SCALED_TARGET' THEN 1
       ELSE 0
     END = 1
   )
@@ -2695,6 +3770,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_symbol_config (
 
 CREATE TABLE IF NOT EXISTS stock_auto_participant_policy_revision (
   policy_version BIGINT NOT NULL AUTO_INCREMENT,
+  behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V4',
   status VARCHAR(20) NOT NULL,
   effective_trade_date DATE NULL,
   runtime_enabled BIT NOT NULL DEFAULT b'1',
@@ -2707,7 +3783,17 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_policy_revision (
   activated_at DATETIME NULL,
   retired_at DATETIME NULL,
   PRIMARY KEY (policy_version),
-  KEY idx_stock_auto_policy_status_effective (status, effective_trade_date, policy_version),
+  KEY idx_stock_auto_policy_status_effective (
+    behavior_model_version, status, effective_trade_date, policy_version
+  ),
+  CONSTRAINT chk_stock_auto_policy_model CHECK (
+    behavior_model_version = 'V4'
+    OR (
+      behavior_model_version = 'V3'
+      AND status = 'RETIRED'
+      AND runtime_enabled = b'0'
+    )
+  ),
   CONSTRAINT chk_stock_auto_policy_status CHECK (
     CASE `status`
       WHEN 'DRAFT' THEN 1
@@ -2745,17 +3831,18 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_policy_revision (
 );
 
 INSERT INTO stock_auto_participant_policy_revision(
-    status, effective_trade_date, runtime_enabled,
+    behavior_model_version, status, effective_trade_date, runtime_enabled,
     policy_json, created_by, created_at, activated_at, retired_at
 )
 SELECT
-    'ACTIVE', '1970-01-01', b'1',
-    '{"model":"V3","executionIntercept":-0.35,"signalSensitivity":1.70,"fatigueSensitivity":1.15,"fatigueHalfLifeSeconds":2700,"reentryTauSeconds":180,"ordinaryQuantityGamma":3.0,"rareLargeOrderProbability":0.025}',
+    'V4', 'ACTIVE', '1970-01-01', b'1',
+    '{"model":"V4","executionIntercept":-0.35,"signalSensitivity":1.70,"fatigueSensitivity":1.15,"fatigueHalfLifeSeconds":2700,"reentryTauSeconds":180,"ordinaryQuantityGamma":3.0,"rareOrderProbability":0.025,"attentionScale":1.0,"executionInterceptOffset":0.0,"followThroughScale":1.0,"ordinaryChildNotionalRate":0.0,"rareChildNotionalRate":0.0,"directionalUrgencyScale":0.0,"maxAttentionEventsPerSession":0.0}',
     'SYSTEM', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL
 WHERE NOT EXISTS (
     SELECT 1
-      FROM stock_auto_participant_policy_revision
-     WHERE status = 'ACTIVE'
+     FROM stock_auto_participant_policy_revision
+     WHERE behavior_model_version = 'V4'
+       AND status = 'ACTIVE'
 );
 
 CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
@@ -2839,11 +3926,156 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
   CONSTRAINT chk_stock_auto_behavior_optimistic_version CHECK (optimistic_version >= 0)
 );
 
+CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_runtime_failure (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  simulation_trade_date DATE NOT NULL,
+  failed_at DATETIME NOT NULL,
+  failure_stage VARCHAR(40) NOT NULL,
+  profile_type VARCHAR(40) NULL,
+  failure_class VARCHAR(160) NOT NULL,
+  error_message VARCHAR(1000) NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_stock_auto_v4_runtime_failure_date (
+    simulation_trade_date, id
+  ),
+  CONSTRAINT chk_stock_auto_v4_runtime_failure_identity CHECK (
+    failure_stage <> ''
+    AND failure_class <> ''
+    AND error_message <> ''
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_calibration_snapshot (
+  close_run_id BIGINT NOT NULL,
+  simulation_trade_date DATE NOT NULL,
+  contract_version BIGINT NOT NULL,
+  policy_version BIGINT NOT NULL,
+  target_symbol_count INT NOT NULL,
+  observed_symbol_count INT NOT NULL,
+  engine_participant_count INT NOT NULL,
+  represented_participant_count BIGINT NOT NULL,
+  population_weight DECIMAL(12,4) NOT NULL,
+  observed_participant_state_count INT NOT NULL,
+  active_participant_count INT NOT NULL,
+  participant_identity_mismatch_count INT NOT NULL,
+  target_daily_volume BIGINT NOT NULL,
+  observed_daily_volume BIGINT NOT NULL,
+  daily_volume_gap BIGINT NOT NULL,
+  volume_attainment_rate DECIMAL(18,8) NOT NULL,
+  target_daily_turnover_lower DECIMAL(24,2) NOT NULL,
+  target_daily_turnover_upper DECIMAL(24,2) NOT NULL,
+  observed_daily_turnover DECIMAL(24,2) NOT NULL,
+  turnover_band_status VARCHAR(20) NOT NULL,
+  market_execution_count BIGINT NOT NULL,
+  market_submitted_order_count BIGINT NOT NULL,
+  market_cancelled_order_count BIGINT NOT NULL,
+  session_close_cancelled_order_count BIGINT NOT NULL,
+  auto_submitted_order_count BIGINT NOT NULL,
+  auto_cancelled_order_count BIGINT NOT NULL,
+  basis_order_contract_violation_count BIGINT NOT NULL,
+  reference_capacity_mismatch_count INT NOT NULL,
+  share_structure_mismatch_count INT NOT NULL,
+  next_revision_allowed BIT NOT NULL,
+  blocker_codes VARCHAR(2000) NOT NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (close_run_id),
+  UNIQUE KEY uk_stock_auto_v4_calibration_date (
+    simulation_trade_date, contract_version, policy_version
+  ),
+  KEY idx_stock_auto_v4_calibration_basis (
+    contract_version, policy_version, simulation_trade_date, close_run_id
+  ),
+  CONSTRAINT chk_stock_auto_v4_calibration_identity CHECK (
+    close_run_id > 0 AND contract_version > 0 AND policy_version > 0
+  ),
+  CONSTRAINT chk_stock_auto_v4_calibration_counts CHECK (
+    target_symbol_count > 0
+    AND observed_symbol_count >= 0
+    AND engine_participant_count > 0
+    AND represented_participant_count >= engine_participant_count
+    AND population_weight >= 1
+    AND observed_participant_state_count >= 0
+    AND active_participant_count >= 0
+    AND participant_identity_mismatch_count >= 0
+    AND target_daily_volume > 0
+    AND observed_daily_volume >= 0
+    AND volume_attainment_rate >= 0
+    AND market_execution_count >= 0
+    AND market_submitted_order_count >= 0
+    AND market_cancelled_order_count >= 0
+    AND session_close_cancelled_order_count >= 0
+    AND auto_submitted_order_count >= 0
+    AND auto_cancelled_order_count >= 0
+    AND basis_order_contract_violation_count >= 0
+    AND reference_capacity_mismatch_count >= 0
+    AND share_structure_mismatch_count >= 0
+  ),
+  CONSTRAINT chk_stock_auto_v4_calibration_turnover CHECK (
+    target_daily_turnover_lower > 0
+    AND target_daily_turnover_upper >= target_daily_turnover_lower
+    AND observed_daily_turnover >= 0
+  ),
+  CONSTRAINT chk_stock_auto_v4_calibration_band CHECK (
+    turnover_band_status IN ('BELOW', 'WITHIN', 'ABOVE')
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_calibration_symbol_snapshot (
+  close_run_id BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  calibration_priority INT NOT NULL,
+  target_issued_shares BIGINT NOT NULL,
+  observed_issued_shares BIGINT NOT NULL,
+  target_tradable_shares BIGINT NOT NULL,
+  observed_tradable_shares BIGINT NOT NULL,
+  target_daily_volume BIGINT NOT NULL,
+  observed_daily_volume BIGINT NOT NULL,
+  daily_volume_gap BIGINT NOT NULL,
+  target_daily_volume_rate DECIMAL(18,8) NOT NULL,
+  observed_daily_volume_rate DECIMAL(18,8) NOT NULL,
+  volume_attainment_rate DECIMAL(18,8) NOT NULL,
+  target_reference_price DECIMAL(19,2) NOT NULL,
+  observed_close_price DECIMAL(19,2) NOT NULL,
+  target_daily_turnover DECIMAL(24,2) NOT NULL,
+  observed_daily_turnover DECIMAL(24,2) NOT NULL,
+  execution_count BIGINT NOT NULL,
+  reference_capacity_matched BIT NOT NULL,
+  share_structure_matched BIT NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (close_run_id, symbol),
+  KEY idx_stock_auto_v4_calibration_symbol (symbol, close_run_id),
+  CONSTRAINT chk_stock_auto_v4_calibration_symbol_identity CHECK (
+    close_run_id > 0 AND symbol <> '' AND calibration_priority > 0
+  ),
+  CONSTRAINT chk_stock_auto_v4_calibration_symbol_counts CHECK (
+    target_issued_shares > 0
+    AND observed_issued_shares >= 0
+    AND target_tradable_shares > 0
+    AND target_tradable_shares <= target_issued_shares
+    AND observed_tradable_shares >= 0
+    AND observed_tradable_shares <= observed_issued_shares
+    AND target_daily_volume > 0
+    AND observed_daily_volume >= 0
+    AND target_daily_volume_rate > 0
+    AND observed_daily_volume_rate >= 0
+    AND volume_attainment_rate >= 0
+    AND execution_count >= 0
+  ),
+  CONSTRAINT chk_stock_auto_v4_calibration_symbol_amounts CHECK (
+    target_reference_price > 0
+    AND observed_close_price >= 0
+    AND target_daily_turnover > 0
+    AND observed_daily_turnover >= 0
+  )
+);
+
 CREATE TABLE IF NOT EXISTS stock_auto_participant_order_schedule (
   account_id BIGINT NOT NULL,
   user_key VARCHAR(64) NOT NULL,
   profile_type VARCHAR(40) NOT NULL,
-  behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V3',
+  behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V4',
   simulation_trade_date DATE NOT NULL,
   next_attention_at DATETIME NULL,
   next_profile_evaluation_at DATETIME NULL,
@@ -2860,7 +4092,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_order_schedule (
   KEY idx_stock_auto_order_schedule_due (next_run_at, lease_until, priority, account_id),
   KEY idx_stock_auto_order_schedule_profile_due (profile_type, next_run_at, account_id),
   KEY idx_stock_auto_order_schedule_trade_date (simulation_trade_date, next_run_at, account_id),
-  CONSTRAINT chk_stock_auto_order_schedule_model CHECK (behavior_model_version = 'V3'),
+  CONSTRAINT chk_stock_auto_order_schedule_model CHECK (behavior_model_version = 'V4'),
   CONSTRAINT chk_stock_auto_order_schedule_next_run CHECK (
     (
       next_run_at IS NULL
@@ -3286,5 +4518,145 @@ CREATE TABLE IF NOT EXISTS stock_security_allocation_ledger (
   CONSTRAINT chk_stock_security_allocation_unlock CHECK (
     unlock_business_date IS NULL
     OR unlock_business_date >= effective_business_date
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_liquidity_distribution_plan (
+  plan_id BIGINT NOT NULL AUTO_INCREMENT,
+  contract_version BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  source_account_id BIGINT NOT NULL,
+  source_participant_category VARCHAR(40) NOT NULL,
+  target_account_id BIGINT NOT NULL,
+  target_liquidity_mandate_id BIGINT NOT NULL,
+  target_participant_id BIGINT NOT NULL,
+  funding_source_account_id BIGINT NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
+  open_slot TINYINT NULL DEFAULT 1,
+  target_quantity BIGINT NOT NULL,
+  reference_daily_volume BIGINT NOT NULL,
+  daily_quantity_limit BIGINT NOT NULL,
+  max_order_quantity BIGINT NOT NULL,
+  source_opening_quantity BIGINT NOT NULL,
+  source_opening_reserved_quantity BIGINT NOT NULL,
+  target_opening_quantity BIGINT NOT NULL,
+  target_opening_cash DECIMAL(19,2) NOT NULL,
+  funding_source_opening_cash DECIMAL(19,2) NOT NULL,
+  submitted_quantity BIGINT NOT NULL DEFAULT 0,
+  filled_quantity BIGINT NOT NULL DEFAULT 0,
+  filled_amount DECIMAL(24,2) NOT NULL DEFAULT 0.00,
+  transferred_cash_amount DECIMAL(24,2) NOT NULL DEFAULT 0.00,
+  source_business_date DATE NOT NULL,
+  effective_business_date DATE NULL,
+  state_reason VARCHAR(80) NOT NULL DEFAULT 'DRAFT_CREATED',
+  change_reason VARCHAR(500) NOT NULL,
+  created_by VARCHAR(64) NOT NULL,
+  created_at DATETIME NOT NULL,
+  scheduled_by VARCHAR(64) NULL,
+  scheduled_at DATETIME NULL,
+  activated_at DATETIME NULL,
+  completed_at DATETIME NULL,
+  failed_at DATETIME NULL,
+  failure_message VARCHAR(1000) NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id),
+  KEY idx_stock_scaled_liquidity_distribution_due (
+    status, effective_business_date, plan_id
+  ),
+  KEY idx_stock_scaled_liquidity_distribution_symbol (
+    contract_version, symbol, status, plan_id
+  ),
+  KEY idx_stock_scaled_liquidity_distribution_accounts (
+    source_account_id, target_account_id, funding_source_account_id, plan_id
+  ),
+  UNIQUE KEY uk_stock_scaled_liquidity_distribution_open_slot (
+    open_slot
+  ),
+  CONSTRAINT chk_stock_scaled_liquidity_distribution_status CHECK (
+    status IN ('DRAFT', 'SCHEDULED', 'ACTIVE', 'COMPLETED', 'FAILED')
+  ),
+  CONSTRAINT chk_stock_scaled_liquidity_distribution_open_slot CHECK (
+    (
+      status IN ('DRAFT', 'SCHEDULED', 'ACTIVE')
+      AND open_slot = 1
+    )
+    OR (
+      status IN ('COMPLETED', 'FAILED')
+      AND open_slot IS NULL
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_liquidity_distribution_source CHECK (
+    source_participant_category IN (
+      'MANUAL_PARTICIPANT', 'ISSUE_UNDERWRITER'
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_liquidity_distribution_accounts CHECK (
+    contract_version > 0
+    AND source_account_id > 0
+    AND target_account_id > 0
+    AND target_liquidity_mandate_id > 0
+    AND target_participant_id > 0
+    AND funding_source_account_id > 0
+    AND source_account_id <> target_account_id
+    AND source_account_id <> funding_source_account_id
+    AND target_account_id <> funding_source_account_id
+  ),
+  CONSTRAINT chk_stock_scaled_liquidity_distribution_quantity CHECK (
+    target_quantity > 0
+    AND reference_daily_volume > 0
+    AND daily_quantity_limit > 0
+    AND max_order_quantity > 0
+    AND max_order_quantity <= daily_quantity_limit
+    AND daily_quantity_limit <= reference_daily_volume
+    AND source_opening_quantity >= target_quantity
+    AND source_opening_reserved_quantity >= 0
+    AND source_opening_reserved_quantity <= source_opening_quantity
+    AND submitted_quantity >= 0
+    AND filled_quantity >= 0
+    AND filled_quantity <= submitted_quantity
+    AND filled_quantity <= target_quantity
+  ),
+  CONSTRAINT chk_stock_scaled_liquidity_distribution_money CHECK (
+    target_opening_cash >= 0
+    AND funding_source_opening_cash >= 0
+    AND filled_amount >= 0
+    AND transferred_cash_amount >= 0
+  ),
+  CONSTRAINT chk_stock_scaled_liquidity_distribution_schedule CHECK (
+    (
+      status = 'DRAFT'
+      AND effective_business_date IS NULL
+      AND scheduled_by IS NULL
+      AND scheduled_at IS NULL
+    )
+    OR (
+      status <> 'DRAFT'
+      AND effective_business_date IS NOT NULL
+      AND scheduled_by IS NOT NULL
+      AND scheduled_by <> ''
+      AND scheduled_at IS NOT NULL
+    )
+  ),
+  CONSTRAINT chk_stock_scaled_liquidity_distribution_reason CHECK (
+    symbol <> ''
+    AND state_reason <> ''
+    AND change_reason <> ''
+    AND created_by <> ''
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_scaled_market_liquidity_distribution_source_order (
+  plan_id BIGINT NOT NULL,
+  source_order_id BIGINT NOT NULL,
+  linked_at DATETIME NOT NULL,
+  PRIMARY KEY (plan_id, source_order_id),
+  UNIQUE KEY uk_stock_scaled_liquidity_distribution_source_order (
+    source_order_id
+  ),
+  KEY idx_stock_scaled_liquidity_distribution_source_plan (
+    plan_id, linked_at, source_order_id
+  ),
+  CONSTRAINT chk_stock_scaled_liquidity_distribution_source_order CHECK (
+    plan_id > 0 AND source_order_id > 0
   )
 );

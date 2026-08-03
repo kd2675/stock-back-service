@@ -278,26 +278,30 @@ class OrderBookInstrumentRoleSeparatedIntegrationTest {
                 .containsEntry("status", "ALLOCATED");
         assertThat(jdbcTemplate.queryForList(
                 """
-                select account.user_key, holding.quantity
+                select account.account_code, account.user_key, holding.quantity
                   from stock_holding holding
                   join stock_account account on account.id = holding.account_id
                  where holding.symbol = 'NEW001'
-                 order by account.user_key
+                 order by account.account_code
                 """
         )).extracting(
+                row -> row.get("account_code"),
                 row -> row.get("user_key"),
                 row -> row.get("quantity")
         ).containsExactly(
                 org.assertj.core.groups.Tuple.tuple(
+                        "FLOAT-NEW001",
                         "stock-issuance-float-new001",
                         0L
                 ),
                 org.assertj.core.groups.Tuple.tuple(
+                        "LOCKUP-NEW001",
                         "stock-issuance-lockup-new001",
                         50_000L
                 ),
                 org.assertj.core.groups.Tuple.tuple(
-                        "stock-issue-underwriter-new001",
+                        "UW-NEW001",
+                        null,
                         50_000L
                 )
         );
@@ -447,6 +451,156 @@ class OrderBookInstrumentRoleSeparatedIntegrationTest {
                 "select count(*) from stock_underwriting_contract",
                 Integer.class
         )).isZero();
+    }
+
+    @Test
+    void create_scaledMarketPreparationMismatch_rejectsBeforePersistence() {
+        seedScaledMarketPreparationTarget();
+
+        assertThatThrownBy(() -> service.createOrderBookInstrument(
+                request(new BigDecimal("0.400000"))
+        )).isInstanceOf(StockException.class)
+                .hasMessageContaining(
+                        "does not match scaled-market pre-rebase target"
+                );
+
+        verify(instrumentRepository, never()).save(any());
+        verify(corporateActionRepository, never()).save(any());
+        verify(marketConfigRepository, never()).save(any());
+    }
+
+    @Test
+    void create_scaledMarketPreparationExactMatch_stagesDisabledMarket() {
+        seedScaledMarketPreparationTarget();
+
+        OrderBookInstrumentResponse response =
+                service.createOrderBookInstrument(defaultRequest());
+
+        assertThat(response.issuedShares()).isEqualTo(100_000L);
+        assertThat(response.tradableShares()).isEqualTo(50_000L);
+        ArgumentCaptor<StockOrderBookMarketConfig> marketConfigCaptor =
+                ArgumentCaptor.forClass(
+                        StockOrderBookMarketConfig.class
+                );
+        verify(marketConfigRepository).save(
+                marketConfigCaptor.capture()
+        );
+        assertThat(marketConfigCaptor.getValue().getEnabled()).isFalse();
+        assertThat(marketConfigCaptor.getValue().getMarketStatus())
+                .isEqualTo(MarketSessionStatus.CLOSED);
+    }
+
+    @Test
+    void create_systemCustodyCodeAliased_usesUniqueActiveRoleGroup() {
+        jdbcTemplate.update(
+                """
+                update stock_market_participant
+                   set participant_code = 'REPLAY_ROLE_CUSTODY',
+                       self_trade_group_id = 'REPLAY_ROLE_GROUP_CUSTODY'
+                 where participant_type = 'SYSTEM_CUSTODY'
+                """
+        );
+        jdbcTemplate.update(
+                """
+                update stock_account
+                   set self_trade_group_id = 'REPLAY_ROLE_GROUP_CUSTODY'
+                 where participant_category = 'SYSTEM_CUSTODY'
+                """
+        );
+
+        service.createOrderBookInstrument(defaultRequest());
+
+        assertThat(jdbcTemplate.queryForList(
+                """
+                select distinct account.self_trade_group_id
+                  from stock_account account
+                 where account.user_key in (
+                     'stock-issuance-float-new001',
+                     'stock-issuance-lockup-new001'
+                 )
+                """,
+                String.class
+        )).containsExactly("REPLAY_ROLE_GROUP_CUSTODY");
+    }
+
+    @Test
+    void create_underwriterCodeAliased_usesUniqueActiveRoleGroup() {
+        service.createOrderBookInstrument(defaultRequest());
+        persistPendingInstrumentRows();
+        jdbcTemplate.update(
+                """
+                update stock_market_participant
+                   set participant_code = 'REPLAY_ROLE_UNDERWRITER',
+                       self_trade_group_id = 'REPLAY_ROLE_GROUP_UNDERWRITER'
+                 where participant_type = 'ISSUE_UNDERWRITER'
+                """
+        );
+
+        underwritingProvisionService.createContract(
+                "NEW001",
+                new UnderwritingContractCreateRequest(
+                        "FIRM_COMMITMENT",
+                        "replay role alias"
+                ),
+                "admin"
+        );
+
+        assertThat(jdbcTemplate.queryForObject(
+                """
+                select self_trade_group_id
+                  from stock_account
+                 where account_code = 'UW-NEW001'
+                """,
+                String.class
+        )).isEqualTo("REPLAY_ROLE_GROUP_UNDERWRITER");
+    }
+
+    private void seedScaledMarketPreparationTarget() {
+        jdbcTemplate.update(
+                """
+                insert into stock_scaled_market_contract(
+                    contract_version, reference_market, reference_date,
+                    market_scale_rate, target_mature_symbol_count,
+                    target_issued_shares, target_market_capitalization,
+                    target_daily_volume, target_daily_turnover_lower,
+                    target_daily_turnover_upper, status,
+                    change_reason, created_by, created_at
+                ) values (
+                    91, 'KOSPI_COMMON', DATE '2026-07-30',
+                    0.01000000, 1, 1000000, 10000000000.00,
+                    100, 1000000.00, 2000000.00, 'DRAFT',
+                    'test preparation target', 'TEST', ?
+                )
+                """,
+                NOW
+        );
+        jdbcTemplate.update(
+                """
+                insert into stock_scaled_market_symbol_target(
+                    contract_version, symbol,
+                    target_issued_share_weight,
+                    target_market_cap_weight,
+                    target_issued_shares, target_tradable_shares,
+                    target_reference_price,
+                    target_market_capitalization,
+                    target_daily_volume,
+                    pre_rebase_issued_shares,
+                    pre_rebase_tradable_shares,
+                    pre_rebase_reference_price,
+                    distributed_tradable_share_rate,
+                    lifecycle_status, activation_business_date,
+                    created_at, updated_at
+                ) values (
+                    91, 'NEW001', 1.00000000, 1.00000000,
+                    1000000, 500000, 10000.00,
+                    10000000000.00, 100,
+                    100000, 50000, 10000.00,
+                    0.00000000, 'PREPARING', null, ?, ?
+                )
+                """,
+                NOW,
+                NOW
+        );
     }
 
     private OrderBookInstrumentRequest request(BigDecimal tradableShareRate) {

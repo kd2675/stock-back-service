@@ -1,5 +1,5 @@
 <!-- Parent: ../AGENTS.md -->
-<!-- Updated: 2026-07-27 -->
+<!-- Updated: 2026-08-03 -->
 
 # stock-back-service
 
@@ -48,6 +48,13 @@
 - `POST /api/stock/v1/markets/underwriting-contracts/{contractId}/supply/activate` (`ADMIN`, 현재 계약 상태를 유지한 채 다음 안전 개장일 유한·수동 매도 전용 인수재고 공급 활성화를 예약)
 - `POST /api/stock/v1/markets/underwriting-contracts/{contractId}/supply/suspend` (`ADMIN`, 즉시 공급 중단·계약 주문 취소, 제출예산 비환급)
 - `GET /api/stock/v1/markets/system-custody` (`ADMIN`, 탈퇴·발행 대기·잠금 시스템 보관계정의 권장 개수와 실제 잔고)
+- `/api/stock/v1/markets/auto-market/v4/**` (`ADMIN`, V4 운영·런타임·정책 예약·첫 중립 전환)
+- `GET /api/stock/v1/markets/admin/scaled-market/overview` (`ADMIN`, 1/100 시장 계약과 단계별 대사)
+- `/api/stock/v1/markets/admin/scaled-market/contracts/{contractVersion}/**` (`ADMIN`, 성숙·유동성·주식·가격·역할 용량·역할 재배분 계획 생성과 계약 예약)
+- `/api/stock/v1/markets/admin/scaled-market/*-plans/{planId}[/schedule]` (`ADMIN`, 계획 조회와 다음 안전 개장일 예약)
+- `POST /api/stock/v1/markets/admin/scaled-market/contracts/{contractVersion}/symbols/{symbol}/liquidity-distribution-plans` (`ADMIN`, 수동·인수 보유를 전용 LP가 실제 주문장 체결로 인수하는 단일 감사 계획 생성)
+- `GET /api/stock/v1/markets/admin/scaled-market/liquidity-distribution-plans/{planId}` (`ADMIN`, 역할 재배분 계획·제출·체결·현금이동 진행 조회)
+- `POST /api/stock/v1/markets/admin/scaled-market/liquidity-distribution-plans/{planId}/schedule` (`ADMIN`, 다음 안전 개장일부터 역할 재배분 계획 시작 예약)
 - 현재 계좌 역할의 권위 소스는 `stock_account.participant_category`이며, 과거 자산·체결 역할은 장마감 스냅샷의 `participant_category`를 사용해 현재 역할 변경으로 재분류하지 않습니다.
 - 공개 사용자 랭킹은 `MANUAL_PARTICIPANT`, `AUTO_PARTICIPANT`만 포함합니다. 기관은 성과 정산 대상이지만 별도 기관 감사 화면으로 분리하고, LP·인수·보관 계정은 장마감 수량 대사에는 포함하되 성과 정산과 사용자 랭킹에서는 제외합니다.
 - `GET /api/stock/v1/markets/batch-jobs/eod/overview` (`ADMIN`)

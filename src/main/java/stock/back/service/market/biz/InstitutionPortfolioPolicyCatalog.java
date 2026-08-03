@@ -14,7 +14,7 @@ final class InstitutionPortfolioPolicyCatalog {
      * The recommended AUM sizing gives the four styles a combined stock target
      * of roughly 6-7% of selected market capitalization and a combined daily
      * turnover capacity near 1% of market capitalization. That is large enough
-     * to be a meaningful counterparty after V3 normalizes excessive turnover,
+     * to be a meaningful counterparty after V4 normalizes excessive turnover,
      * while still leaving each portfolio subject to independent AUM, turnover,
      * symbol-participation, cash and inventory limits.
      */

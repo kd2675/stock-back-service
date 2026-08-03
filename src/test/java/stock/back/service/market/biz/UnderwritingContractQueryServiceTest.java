@@ -74,6 +74,9 @@ class UnderwritingContractQueryServiceTest {
             assertThat(contract.account().holdingQuantity()).isEqualTo(50_000L);
             assertThat(contract.account().holdingMarketValue())
                     .isEqualByComparingTo("60000000.00");
+            assertThat(contract.supply().distributedTradableQuantity()).isZero();
+            assertThat(contract.supply().distributedTradableShareRate())
+                    .isEqualByComparingTo("0.000000");
             assertThat(contract.reconciliation().contractQuantityBalanced()).isTrue();
             assertThat(contract.reconciliation().instrumentQuantityCovered()).isTrue();
             assertThat(contract.reconciliation().allocationLedgerMatched()).isTrue();
@@ -100,7 +103,7 @@ class UnderwritingContractQueryServiceTest {
                 ) values (
                     'UNDERWRITING_CONTRACT', 'INITIAL-ISSUE:DEMO001', 2,
                     ?, 'SCHEDULED',
-                    '{"activationAction":"ACTIVATE_SUPPLY","targetStatus":"STABILIZING","contractId":401,"contractCode":"INITIAL-ISSUE:DEMO001","symbol":"DEMO001","supplyRate":0.100000,"durationDays":20}',
+                    '{"preset":"DISTRIBUTED_TRADABLE_SHARE_CHECKPOINT_V1","activationAction":"ACTIVATE_SUPPLY","targetStatus":"STABILIZING","contractId":401,"contractCode":"INITIAL-ISSUE:DEMO001","symbol":"DEMO001","targetDistributedTradableShareRate":0.100000,"durationDays":20}',
                     '다음 개장 공급', 'stock-admin', ?, ?
                 )
                 """,
@@ -116,7 +119,8 @@ class UnderwritingContractQueryServiceTest {
         assertThat(scheduledSupply.effectiveBusinessDate())
                 .isEqualTo(BUSINESS_DATE.plusDays(1));
         assertThat(scheduledSupply.activationAction()).isEqualTo("ACTIVATE_SUPPLY");
-        assertThat(scheduledSupply.supplyRate()).isEqualByComparingTo("0.100000");
+        assertThat(scheduledSupply.targetDistributedTradableShareRate())
+                .isEqualByComparingTo("0.100000");
         assertThat(scheduledSupply.durationDays()).isEqualTo(20);
     }
 
@@ -373,13 +377,13 @@ class UnderwritingContractQueryServiceTest {
 
         UnderwritingContractResponse contract = service.getContract(401L);
 
-        assertThat(contract.supply().configuredSupplyRate())
+        assertThat(contract.supply().targetExecutionRate())
                 .isEqualByComparingTo("0.100000");
         assertThat(contract.supply().lifetimeSubmittedQuantity()).isEqualTo(120L);
         assertThat(contract.supply().lifetimeExecutedQuantity()).isEqualTo(100L);
-        assertThat(contract.supply().remainingSubmissionQuantity()).isEqualTo(4_880L);
-        assertThat(contract.supply().remainingSubmissionAmount())
-                .isEqualByComparingTo("4856000.00");
+        assertThat(contract.supply().remainingExecutionTargetQuantity()).isEqualTo(4_900L);
+        assertThat(contract.supply().remainingExecutionTargetAmount())
+                .isEqualByComparingTo("4880000.00");
         assertThat(contract.supply().latestDailyState()).satisfies(state -> {
             assertThat(state.referenceDailyVolume()).isEqualTo(1_500L);
             assertThat(state.submissionQuantityLimit()).isEqualTo(150L);

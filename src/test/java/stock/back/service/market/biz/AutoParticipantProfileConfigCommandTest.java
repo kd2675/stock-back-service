@@ -19,13 +19,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class AutoParticipantProfileConfigCommandTest {
 
     @Test
-    void from_missingBehaviorModelVersion_defaultsProfileToV3() {
+    void from_missingBehaviorModelVersion_defaultsProfileToV4() {
         AutoParticipantProfileConfigCommand command = AutoParticipantProfileConfigCommand.from(
                 AutoParticipantProfileType.NOISE_TRADER,
                 validRequest()
         );
 
-        assertThat(command.behaviorModelVersion()).isEqualTo(AutoParticipantBehaviorModelVersion.V3);
+        assertThat(command.behaviorModelVersion()).isEqualTo(AutoParticipantBehaviorModelVersion.V4);
     }
 
     @Test
@@ -33,6 +33,16 @@ class AutoParticipantProfileConfigCommandTest {
         assertThatThrownBy(() -> AutoParticipantProfileConfigCommand.from(
                         AutoParticipantProfileType.NOISE_TRADER,
                         withBehaviorModelVersion(validRequest(), "V2")
+                ))
+                .isInstanceOf(StockException.class)
+                .hasMessageContaining("Behavior model version is invalid");
+    }
+
+    @Test
+    void from_historicalV3BehaviorModelVersion_rejectsNewConfiguration() {
+        assertThatThrownBy(() -> AutoParticipantProfileConfigCommand.from(
+                        AutoParticipantProfileType.NOISE_TRADER,
+                        withBehaviorModelVersion(validRequest(), "V3")
                 ))
                 .isInstanceOf(StockException.class)
                 .hasMessageContaining("Behavior model version is invalid");

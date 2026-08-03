@@ -190,6 +190,30 @@ class LiquidityProviderTransitionServiceTest {
     }
 
     @Test
+    void provisionLive_providerCodeAliased_usesUniqueActiveRoleGroup() {
+        jdbcTemplate.update(
+                """
+                update stock_market_participant
+                   set participant_code = 'REPLAY_ROLE_LP',
+                       self_trade_group_id = 'REPLAY_ROLE_GROUP_LP'
+                 where participant_type = 'LIQUIDITY_PROVIDER'
+                """
+        );
+
+        transactionTemplate.executeWithoutResult(status ->
+                service.provisionLive("DEMO001", null, "stock-admin"));
+
+        assertThat(jdbcTemplate.queryForObject(
+                """
+                select self_trade_group_id
+                  from stock_account
+                 where user_key = 'stock-liquidity-provider-demo001'
+                """,
+                String.class
+        )).isEqualTo("REPLAY_ROLE_GROUP_LP");
+    }
+
+    @Test
     void provisionLive_pendingRoleSeparatedListing_keepsMarketClosedUntilActivation() {
         convertFixtureToPendingRoleSeparatedListing();
         transactionTemplate.executeWithoutResult(status ->
@@ -324,7 +348,9 @@ class LiquidityProviderTransitionServiceTest {
         assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status ->
                 service.provisionLive("DEMO001", null, "stock-admin")
         )).isInstanceOf(StockException.class)
-                .hasMessageContaining("Default liquidity-provider participant is missing or inconsistent");
+                .hasMessageContaining(
+                        "Canonical market-role participant is inconsistent"
+                );
 
         assertThat(jdbcTemplate.queryForObject(
                 "select cash_balance from stock_account where id = 100",
@@ -424,7 +450,7 @@ class LiquidityProviderTransitionServiceTest {
     }
 
     @Test
-    void provisionLive_completedAdv_replacesLowFloatFallbackCapacity() {
+    void provisionLive_latestCompletedDay_replacesLowFloatFallbackCapacity() {
         seedCompletedDailyVolume(1_001L, BUSINESS_DATE.minusDays(2), 800_000L);
         seedCompletedDailyVolume(1_002L, BUSINESS_DATE.minusDays(1), 1_000_000L);
 
@@ -432,7 +458,7 @@ class LiquidityProviderTransitionServiceTest {
                 .symbols()
                 .getFirst();
         assertThat(recommendation.recommendedReferenceDailyVolume())
-                .isEqualTo(900_000L);
+                .isEqualTo(1_000_000L);
 
         transactionTemplate.executeWithoutResult(status ->
                 service.provisionLive("DEMO001", null, "stock-admin"));
@@ -445,7 +471,7 @@ class LiquidityProviderTransitionServiceTest {
                   from stock_liquidity_mandate
                  where symbol = 'DEMO001'
                 """
-        )).containsEntry("reference_daily_volume", 900_000L)
+        )).containsEntry("reference_daily_volume", 1_000_000L)
                 .containsEntry("max_order_quantity", 5_000L)
                 .containsEntry(
                         "daily_execution_participation_rate",

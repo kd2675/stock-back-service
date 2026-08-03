@@ -78,11 +78,13 @@ record AutoParticipantProfileConfigCommand(
                         BigDecimal.valueOf(5)
                 );
         return new AutoParticipantProfileConfigCommand(
-                enumOrDefault(
+                requireV4(
+                    enumOrDefault(
                         request.behaviorModelVersion(),
                         AutoParticipantBehaviorModelVersion.class,
-                        AutoParticipantBehaviorModelVersion.V3,
+                        AutoParticipantBehaviorModelVersion.V4,
                         "Behavior model version"
+                    )
                 ),
                 NumericRangePolicy.requireBigDecimal(request.newsWeight(), "News weight", BigDecimal.ZERO, BigDecimal.ONE),
                 NumericRangePolicy.requireBigDecimal(request.momentumWeight(), "Momentum weight", BigDecimal.ZERO, BigDecimal.ONE),
@@ -124,6 +126,17 @@ record AutoParticipantProfileConfigCommand(
                 ),
                 fundingPolicy
         );
+    }
+
+    private static AutoParticipantBehaviorModelVersion requireV4(
+            AutoParticipantBehaviorModelVersion behaviorModelVersion
+    ) {
+        if (behaviorModelVersion != AutoParticipantBehaviorModelVersion.V4) {
+            throw StockException.badRequest(
+                    "Only auto participant behavior model V4 can be configured"
+            );
+        }
+        return behaviorModelVersion;
     }
 
     StockAutoParticipantProfileConfig create(AutoParticipantProfileType profileType) {

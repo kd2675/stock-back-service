@@ -34,7 +34,8 @@ UPDATE stock_post_close_cycle
    SET eod_contract_version = CASE
          WHEN schema_version IN (
            '2026-07-22-eod-v3',
-           '2026-07-27-auto-participant-v3-probabilistic'
+           '2026-07-27-auto-participant-v3-probabilistic',
+           '2026-07-31-auto-participant-v4-cutover'
          ) THEN 'EOD_V1'
          WHEN status = 'COMPLETED' THEN 'LEGACY_COMPLETED'
          ELSE 'UNDECLARED'

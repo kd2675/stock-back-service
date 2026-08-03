@@ -87,6 +87,10 @@ tasks.named('test') {
     }
 }
 
+tasks.withType(Test).configureEach {
+    maxHeapSize = '1536m'
+}
+
 tasks.register('mysqlTest', Test) {
     description = 'Runs isolated MySQL 8 subscription locking tests with Testcontainers.'
     group = 'verification'

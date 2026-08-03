@@ -24,6 +24,7 @@ public record LiquidityProviderPolicyUpdateRequest(
         Integer orderTtlSeconds,
         Integer quoteIntervalSeconds,
         BigDecimal dailyLossLimitAmount,
+        Boolean passiveOnly,
         String changeReason
 ) {
 }
