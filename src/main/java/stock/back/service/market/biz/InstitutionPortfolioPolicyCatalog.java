@@ -29,6 +29,7 @@ final class InstitutionPortfolioPolicyCatalog {
                     decimal("0.005000"), decimal("0.002000"),
                     decimal("0.050000"), decimal("0.020000"), 120,
                     20, decimal("0.080000"),
+                    15, 3,
                     decimal("0.020000"), decimal("0.020000"),
                     decimal("0.020000"), decimal("0.020000"), decimal("0.030000")
             ),
@@ -42,6 +43,7 @@ final class InstitutionPortfolioPolicyCatalog {
                     decimal("0.005000"), decimal("0.002000"),
                     decimal("0.100000"), decimal("0.030000"), 90,
                     15, decimal("0.100000"),
+                    10, 3,
                     decimal("-0.120000"), decimal("-0.020000"),
                     decimal("0.250000"), decimal("0.080000"), decimal("0.050000")
             ),
@@ -55,6 +57,7 @@ final class InstitutionPortfolioPolicyCatalog {
                     decimal("0.006000"), decimal("0.002500"),
                     decimal("0.150000"), decimal("0.040000"), 60,
                     12, decimal("0.120000"),
+                    7, 2,
                     decimal("0.150000"), decimal("0.250000"),
                     decimal("-0.030000"), decimal("0.100000"), decimal("0.080000")
             ),
@@ -68,6 +71,7 @@ final class InstitutionPortfolioPolicyCatalog {
                     decimal("0.008000"), decimal("0.003000"),
                     decimal("0.200000"), decimal("0.050000"), 30,
                     10, decimal("0.150000"),
+                    5, 2,
                     decimal("0.200000"), decimal("0.200000"),
                     decimal("0.000000"), decimal("0.120000"), decimal("0.100000")
             )
@@ -127,6 +131,8 @@ final class InstitutionPortfolioPolicyCatalog {
             int decisionIntervalMinutes,
             int buildHorizonDays,
             BigDecimal buildParticipationRate,
+            int rebalanceHorizonDays,
+            int passiveExpiryEscalationCount,
             BigDecimal pricePressureSensitivity,
             BigDecimal momentumSensitivity,
             BigDecimal valueSensitivity,

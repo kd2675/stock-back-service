@@ -1857,6 +1857,8 @@ CREATE TABLE IF NOT EXISTS stock_institution_portfolio (
   decision_interval_minutes INT NOT NULL DEFAULT 60,
   build_horizon_days INT NOT NULL DEFAULT 20,
   build_participation_rate DECIMAL(8,6) NOT NULL DEFAULT 0.080000,
+  rebalance_horizon_days INT NOT NULL DEFAULT 10,
+  passive_expiry_escalation_count INT NOT NULL DEFAULT 3,
   next_decision_at DATETIME NULL,
   policy_version BIGINT NOT NULL DEFAULT 1,
   created_at DATETIME NOT NULL,
@@ -1912,6 +1914,8 @@ CREATE TABLE IF NOT EXISTS stock_institution_portfolio (
     build_horizon_days BETWEEN 1 AND 60
     AND build_participation_rate > 0
     AND build_participation_rate <= 0.200000
+    AND rebalance_horizon_days BETWEEN 1 AND 60
+    AND passive_expiry_escalation_count BETWEEN 1 AND 20
   ),
   CONSTRAINT chk_stock_institution_portfolio_version CHECK (policy_version > 0)
 );
@@ -2265,6 +2269,7 @@ CREATE TABLE IF NOT EXISTS stock_institution_execution_program (
   last_decision_run_id BIGINT NULL,
   last_order_id BIGINT NULL,
   last_order_status VARCHAR(30) NULL,
+  consecutive_passive_expiry_count INT NOT NULL DEFAULT 0,
   completed_at DATETIME NULL,
   version BIGINT NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL,
@@ -2309,6 +2314,7 @@ CREATE TABLE IF NOT EXISTS stock_institution_execution_program (
     AND pov_headroom_quantity >= 0
     AND scheduled_daily_quantity >= 0
     AND schedule_headroom_quantity BETWEEN 0 AND scheduled_daily_quantity
+    AND consecutive_passive_expiry_count >= 0
   ),
   CONSTRAINT chk_stock_institution_execution_program_version CHECK (
     policy_version > 0 AND program_generation > 0 AND version >= 0

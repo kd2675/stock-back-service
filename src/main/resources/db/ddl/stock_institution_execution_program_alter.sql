@@ -12,6 +12,18 @@ SET @stock_institution_portfolio_build_columns = CONCAT_WS(', ',
          AND table_name = 'stock_institution_portfolio'
          AND column_name = 'build_participation_rate') = 0,
      'ADD COLUMN build_participation_rate DECIMAL(8,6) NOT NULL DEFAULT 0.080000 AFTER build_horizon_days',
+     NULL),
+  IF((SELECT COUNT(*) FROM information_schema.columns
+       WHERE table_schema = DATABASE()
+         AND table_name = 'stock_institution_portfolio'
+         AND column_name = 'rebalance_horizon_days') = 0,
+     'ADD COLUMN rebalance_horizon_days INT NOT NULL DEFAULT 10 AFTER build_participation_rate',
+     NULL),
+  IF((SELECT COUNT(*) FROM information_schema.columns
+       WHERE table_schema = DATABASE()
+         AND table_name = 'stock_institution_portfolio'
+         AND column_name = 'passive_expiry_escalation_count') = 0,
+     'ADD COLUMN passive_expiry_escalation_count INT NOT NULL DEFAULT 3 AFTER rebalance_horizon_days',
      NULL)
 );
 SET @stock_institution_portfolio_build_columns_sql = IF(
@@ -186,6 +198,7 @@ CREATE TABLE IF NOT EXISTS stock_institution_execution_program (
   last_decision_run_id BIGINT NULL,
   last_order_id BIGINT NULL,
   last_order_status VARCHAR(30) NULL,
+  consecutive_passive_expiry_count INT NOT NULL DEFAULT 0,
   completed_at DATETIME NULL,
   version BIGINT NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL,
@@ -230,11 +243,29 @@ CREATE TABLE IF NOT EXISTS stock_institution_execution_program (
     AND pov_headroom_quantity >= 0
     AND scheduled_daily_quantity >= 0
     AND schedule_headroom_quantity BETWEEN 0 AND scheduled_daily_quantity
+    AND consecutive_passive_expiry_count >= 0
   ),
   CONSTRAINT chk_stock_institution_execution_program_version CHECK (
     policy_version > 0 AND program_generation > 0 AND version >= 0
   )
 );
+
+SET @stock_institution_execution_program_expiry_column_exists = (
+  SELECT COUNT(*)
+    FROM information_schema.columns
+   WHERE table_schema = DATABASE()
+     AND table_name = 'stock_institution_execution_program'
+     AND column_name = 'consecutive_passive_expiry_count'
+);
+SET @stock_institution_execution_program_add_expiry_column_sql = IF(
+  @stock_institution_execution_program_expiry_column_exists = 0,
+  'ALTER TABLE stock_institution_execution_program ADD COLUMN consecutive_passive_expiry_count INT NOT NULL DEFAULT 0 AFTER last_order_status',
+  'SELECT 1'
+);
+PREPARE stock_institution_execution_program_add_expiry_column_stmt
+  FROM @stock_institution_execution_program_add_expiry_column_sql;
+EXECUTE stock_institution_execution_program_add_expiry_column_stmt;
+DEALLOCATE PREPARE stock_institution_execution_program_add_expiry_column_stmt;
 
 SET @stock_institution_portfolio_build_check_exists = (
   SELECT COUNT(*)
@@ -259,6 +290,37 @@ ALTER TABLE stock_institution_portfolio
     build_horizon_days BETWEEN 1 AND 60
     AND build_participation_rate > 0
     AND build_participation_rate <= 0.200000
+    AND rebalance_horizon_days BETWEEN 1 AND 60
+    AND passive_expiry_escalation_count BETWEEN 1 AND 20
+  );
+
+SET @stock_institution_execution_program_rate_check_exists = (
+  SELECT COUNT(*)
+    FROM information_schema.table_constraints
+   WHERE constraint_schema = DATABASE()
+     AND table_name = 'stock_institution_execution_program'
+     AND constraint_name = 'chk_stock_institution_execution_program_rate'
+     AND constraint_type = 'CHECK'
+);
+SET @stock_institution_execution_program_drop_rate_check_sql = IF(
+  @stock_institution_execution_program_rate_check_exists = 1,
+  'ALTER TABLE stock_institution_execution_program DROP CHECK chk_stock_institution_execution_program_rate',
+  'SELECT 1'
+);
+PREPARE stock_institution_execution_program_drop_rate_check_stmt
+  FROM @stock_institution_execution_program_drop_rate_check_sql;
+EXECUTE stock_institution_execution_program_drop_rate_check_stmt;
+DEALLOCATE PREPARE stock_institution_execution_program_drop_rate_check_stmt;
+
+ALTER TABLE stock_institution_execution_program
+  ADD CONSTRAINT chk_stock_institution_execution_program_rate CHECK (
+    urgency_rate BETWEEN 0 AND 1
+    AND effective_participation_rate BETWEEN 0 AND 0.200000
+    AND intraday_market_volume >= 0
+    AND pov_headroom_quantity >= 0
+    AND scheduled_daily_quantity >= 0
+    AND schedule_headroom_quantity BETWEEN 0 AND scheduled_daily_quantity
+    AND consecutive_passive_expiry_count >= 0
   );
 
 SET @stock_institution_decision_trade_check_exists = (

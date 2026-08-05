@@ -131,6 +131,8 @@ public class InstitutionPortfolioRecommendationService {
                                 policy.decisionIntervalMinutes(),
                                 policy.buildHorizonDays(),
                                 policy.buildParticipationRate(),
+                                policy.rebalanceHorizonDays(),
+                                policy.passiveExpiryEscalationCount(),
                                 policy.pricePressureSensitivity(),
                                 policy.momentumSensitivity(),
                                 policy.valueSensitivity(),

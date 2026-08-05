@@ -894,6 +894,13 @@ class StockMysqlDdlContractTest {
         assertThat(backDdl).contains(
                 "build_horizon_days",
                 "build_participation_rate",
+                "ADD COLUMN rebalance_horizon_days",
+                "ADD COLUMN passive_expiry_escalation_count",
+                "ADD COLUMN consecutive_passive_expiry_count",
+                "rebalance_horizon_days BETWEEN 1 AND 60",
+                "passive_expiry_escalation_count BETWEEN 1 AND 20",
+                "DROP CHECK chk_stock_institution_execution_program_rate",
+                "consecutive_passive_expiry_count >= 0",
                 "execution_urgency_rate",
                 "execution_program_generation",
                 "program_remaining_quantity",

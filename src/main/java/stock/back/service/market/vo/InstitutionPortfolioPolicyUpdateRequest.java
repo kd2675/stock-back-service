@@ -19,6 +19,8 @@ public record InstitutionPortfolioPolicyUpdateRequest(
         Integer decisionIntervalMinutes,
         Integer buildHorizonDays,
         BigDecimal buildParticipationRate,
+        Integer rebalanceHorizonDays,
+        Integer passiveExpiryEscalationCount,
         List<InstitutionSymbolPolicyUpdateRequest> mandates,
         String changeReason
 ) {
@@ -56,6 +58,8 @@ public record InstitutionPortfolioPolicyUpdateRequest(
                 decisionIntervalMinutes,
                 20,
                 new BigDecimal("0.080000"),
+                10,
+                3,
                 mandates,
                 changeReason
         );
@@ -66,6 +70,10 @@ public record InstitutionPortfolioPolicyUpdateRequest(
         buildParticipationRate = buildParticipationRate == null
                 ? new BigDecimal("0.080000")
                 : buildParticipationRate;
+        rebalanceHorizonDays = rebalanceHorizonDays == null ? 10 : rebalanceHorizonDays;
+        passiveExpiryEscalationCount = passiveExpiryEscalationCount == null
+                ? 3
+                : passiveExpiryEscalationCount;
         mandates = mandates == null ? List.of() : List.copyOf(mandates);
     }
 }

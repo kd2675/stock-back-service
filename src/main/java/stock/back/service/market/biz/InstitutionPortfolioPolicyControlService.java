@@ -290,6 +290,22 @@ public class InstitutionPortfolioPolicyControlService {
                 new BigDecimal("0.000001"),
                 MAX_DAILY_PARTICIPATION_RATE
         );
+        int rebalanceHorizonDays = request.rebalanceHorizonDays() == null
+                ? 0
+                : request.rebalanceHorizonDays();
+        if (rebalanceHorizonDays < 1 || rebalanceHorizonDays > 60) {
+            throw StockException.badRequest(
+                    "Institution rebalance horizon must be between 1 and 60 days"
+            );
+        }
+        int passiveExpiryEscalationCount = request.passiveExpiryEscalationCount() == null
+                ? 0
+                : request.passiveExpiryEscalationCount();
+        if (passiveExpiryEscalationCount < 1 || passiveExpiryEscalationCount > 20) {
+            throw StockException.badRequest(
+                    "Institution passive expiry escalation count must be between 1 and 20"
+            );
+        }
 
         List<InstitutionSymbolPolicyUpdateRequest> requestedMandates = request.mandates();
         if (requestedMandates.isEmpty() || requestedMandates.size() > MAX_MANDATE_COUNT) {
@@ -345,6 +361,8 @@ public class InstitutionPortfolioPolicyControlService {
                 decisionIntervalMinutes,
                 buildHorizonDays,
                 buildParticipationRate,
+                rebalanceHorizonDays,
+                passiveExpiryEscalationCount,
                 List.copyOf(mandates)
         );
     }
@@ -458,6 +476,11 @@ public class InstitutionPortfolioPolicyControlService {
         config.put("decisionIntervalMinutes", policy.decisionIntervalMinutes());
         config.put("buildHorizonDays", policy.buildHorizonDays());
         config.put("buildParticipationRate", policy.buildParticipationRate());
+        config.put("rebalanceHorizonDays", policy.rebalanceHorizonDays());
+        config.put(
+                "passiveExpiryEscalationCount",
+                policy.passiveExpiryEscalationCount()
+        );
         config.put("mandates", policy.mandates().stream().map(mandate -> {
             Map<String, Object> value = new LinkedHashMap<>();
             value.put("symbol", mandate.symbol());
@@ -660,6 +683,8 @@ public class InstitutionPortfolioPolicyControlService {
             int decisionIntervalMinutes,
             int buildHorizonDays,
             BigDecimal buildParticipationRate,
+            int rebalanceHorizonDays,
+            int passiveExpiryEscalationCount,
             List<SymbolPolicyValues> mandates
     ) {
     }

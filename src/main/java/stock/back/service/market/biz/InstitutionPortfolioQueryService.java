@@ -111,6 +111,8 @@ public class InstitutionPortfolioQueryService {
                                portfolio.decision_interval_minutes,
                                portfolio.build_horizon_days,
                                portfolio.build_participation_rate,
+                               portfolio.rebalance_horizon_days,
+                               portfolio.passive_expiry_escalation_count,
                                portfolio.next_decision_at,
                                coalesce(holding_summary.holding_market_value, 0) as holding_market_value,
                                coalesce(order_summary.open_buy_reserved_cash, 0) as open_buy_reserved_cash,
@@ -357,7 +359,9 @@ public class InstitutionPortfolioQueryService {
                                execution_program.schedule_trade_date,
                                execution_program.started_trade_date,
                                execution_program.target_completion_date,
-                               execution_program.last_order_status
+                               execution_program.last_order_status,
+                               coalesce(execution_program.consecutive_passive_expiry_count, 0)
+                                   as execution_program_consecutive_passive_expiry_count
                           from stock_institution_symbol_mandate mandate
                           join stock_institution_portfolio portfolio
                             on portfolio.id = mandate.portfolio_id
@@ -526,6 +530,8 @@ public class InstitutionPortfolioQueryService {
                 integer(root, "decisionIntervalMinutes"),
                 integerOrDefault(root, "buildHorizonDays", 20),
                 decimalOrDefault(root, "buildParticipationRate", new BigDecimal("0.080000")),
+                integerOrDefault(root, "rebalanceHorizonDays", 10),
+                integerOrDefault(root, "passiveExpiryEscalationCount", 3),
                 mandates,
                 row.changeReason(),
                 row.changedBy(),
@@ -634,6 +640,8 @@ public class InstitutionPortfolioQueryService {
                 rs.getInt("decision_interval_minutes"),
                 rs.getInt("build_horizon_days"),
                 rs.getBigDecimal("build_participation_rate"),
+                rs.getInt("rebalance_horizon_days"),
+                rs.getInt("passive_expiry_escalation_count"),
                 rs.getObject("next_decision_at", LocalDateTime.class),
                 nullableLong(rs, "latest_decision_run_id"),
                 rs.getObject("latest_decision_slot", LocalDateTime.class),
@@ -743,7 +751,8 @@ public class InstitutionPortfolioQueryService {
                         rs.getObject("schedule_trade_date", LocalDate.class),
                         rs.getObject("started_trade_date", LocalDate.class),
                         rs.getObject("target_completion_date", LocalDate.class),
-                        rs.getString("last_order_status")
+                        rs.getString("last_order_status"),
+                        rs.getInt("execution_program_consecutive_passive_expiry_count")
                 )
         );
     }
@@ -798,6 +807,8 @@ public class InstitutionPortfolioQueryService {
             int decisionIntervalMinutes,
             int buildHorizonDays,
             BigDecimal buildParticipationRate,
+            int rebalanceHorizonDays,
+            int passiveExpiryEscalationCount,
             LocalDateTime nextDecisionAt,
             Long latestDecisionRunId,
             LocalDateTime latestDecisionSlot,
@@ -861,6 +872,8 @@ public class InstitutionPortfolioQueryService {
                     decisionIntervalMinutes,
                     buildHorizonDays,
                     buildParticipationRate,
+                    rebalanceHorizonDays,
+                    passiveExpiryEscalationCount,
                     nextDecisionAt,
                     latestDecisionRunId,
                     latestDecisionSlot,

@@ -442,11 +442,13 @@ public class InstitutionPortfolioProvisionService {
                     entry_threshold_rate, exit_threshold_rate,
                     daily_turnover_limit_rate, max_decision_turnover_rate,
                     decision_interval_minutes, build_horizon_days,
-                    build_participation_rate, next_decision_at, policy_version,
+                    build_participation_rate, rebalance_horizon_days,
+                    passive_expiry_escalation_count,
+                    next_decision_at, policy_version,
                     created_at, updated_at
                 ) values (
                     ?, ?, ?, ?, ?, 'LIVE', 'ACTIVE',
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?
                 )
                 """,
                 statement -> {
@@ -469,6 +471,8 @@ public class InstitutionPortfolioProvisionService {
                     statement.setInt(index++, preset.decisionIntervalMinutes());
                     statement.setInt(index++, preset.buildHorizonDays());
                     statement.setBigDecimal(index++, preset.buildParticipationRate());
+                    statement.setInt(index++, preset.rebalanceHorizonDays());
+                    statement.setInt(index++, preset.passiveExpiryEscalationCount());
                     statement.setObject(index++, firstDecisionAt);
                     statement.setObject(index++, now);
                     statement.setObject(index, now);
@@ -580,6 +584,11 @@ public class InstitutionPortfolioProvisionService {
         config.put("decisionIntervalMinutes", preset.decisionIntervalMinutes());
         config.put("buildHorizonDays", preset.buildHorizonDays());
         config.put("buildParticipationRate", preset.buildParticipationRate());
+        config.put("rebalanceHorizonDays", preset.rebalanceHorizonDays());
+        config.put(
+                "passiveExpiryEscalationCount",
+                preset.passiveExpiryEscalationCount()
+        );
         config.put("institutionAumRateOfMarketCap", aumRate);
         config.put("initialCash", initialCash);
         config.put("selectedMarketCapitalization", selectedMarketCapitalization);
@@ -712,6 +721,8 @@ public class InstitutionPortfolioProvisionService {
                 style.decisionIntervalMinutes(),
                 style.buildHorizonDays(),
                 style.buildParticipationRate(),
+                style.rebalanceHorizonDays(),
+                style.passiveExpiryEscalationCount(),
                 style.pricePressureSensitivity(),
                 style.momentumSensitivity(),
                 style.valueSensitivity(),
@@ -749,6 +760,8 @@ public class InstitutionPortfolioProvisionService {
             int decisionIntervalMinutes,
             int buildHorizonDays,
             BigDecimal buildParticipationRate,
+            int rebalanceHorizonDays,
+            int passiveExpiryEscalationCount,
             BigDecimal pricePressureSensitivity,
             BigDecimal momentumSensitivity,
             BigDecimal valueSensitivity,

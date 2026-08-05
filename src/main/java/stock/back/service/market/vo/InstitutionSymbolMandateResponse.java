@@ -78,6 +78,7 @@ public record InstitutionSymbolMandateResponse(
         java.time.LocalDate programScheduleTradeDate,
         java.time.LocalDate programStartedTradeDate,
         java.time.LocalDate programTargetCompletionDate,
-        String executionProgramLastOrderStatus
+        String executionProgramLastOrderStatus,
+        int executionProgramConsecutivePassiveExpiryCount
 ) {
 }

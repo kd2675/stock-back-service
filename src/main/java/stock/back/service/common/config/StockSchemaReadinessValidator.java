@@ -376,7 +376,9 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "entry_threshold_rate", "exit_threshold_rate",
                     "daily_turnover_limit_rate", "max_decision_turnover_rate",
                     "decision_interval_minutes", "build_horizon_days",
-                    "build_participation_rate", "policy_version", "created_at", "updated_at"
+                    "build_participation_rate", "rebalance_horizon_days",
+                    "passive_expiry_escalation_count",
+                    "policy_version", "created_at", "updated_at"
             )),
             Map.entry("stock_institution_symbol_mandate", Set.of(
                     "portfolio_id", "symbol", "base_symbol_weight",
@@ -444,6 +446,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "effective_participation_rate", "intraday_market_volume",
                     "pov_headroom_quantity", "scheduled_daily_quantity",
                     "schedule_headroom_quantity", "schedule_trade_date",
+                    "consecutive_passive_expiry_count",
                     "version", "created_at", "updated_at"
             )),
             Map.entry("stock_liquidity_mandate", Set.of(
@@ -1772,7 +1775,9 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "entry_threshold_rate", "exit_threshold_rate",
                 "daily_turnover_limit_rate", "max_decision_turnover_rate",
                 "decision_interval_minutes", "build_horizon_days",
-                "build_participation_rate", "next_decision_at", "policy_version",
+                "build_participation_rate", "rebalance_horizon_days",
+                "passive_expiry_escalation_count",
+                "next_decision_at", "policy_version",
                 "created_at", "updated_at"
         ));
         requirements.put("stock_institution_symbol_mandate", Set.of(
@@ -1845,7 +1850,8 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "pov_headroom_quantity", "scheduled_daily_quantity",
                 "schedule_headroom_quantity", "schedule_trade_date",
                 "last_decision_run_id", "last_order_id",
-                "last_order_status", "completed_at", "version", "created_at", "updated_at"
+                "last_order_status", "consecutive_passive_expiry_count",
+                "completed_at", "version", "created_at", "updated_at"
         ));
         requirements.put("stock_liquidity_mandate", Set.of(
                 "id", "participant_id", "account_id", "symbol", "mandate_code",

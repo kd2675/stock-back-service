@@ -23,6 +23,8 @@ public record InstitutionPortfolioScheduledPolicyResponse(
         int decisionIntervalMinutes,
         int buildHorizonDays,
         BigDecimal buildParticipationRate,
+        int rebalanceHorizonDays,
+        int passiveExpiryEscalationCount,
         List<InstitutionSymbolPolicyResponse> mandates,
         String changeReason,
         String changedBy,

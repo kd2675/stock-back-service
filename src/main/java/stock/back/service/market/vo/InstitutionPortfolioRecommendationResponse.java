@@ -43,6 +43,8 @@ public record InstitutionPortfolioRecommendationResponse(
             int decisionIntervalMinutes,
             int buildHorizonDays,
             BigDecimal buildParticipationRate,
+            int rebalanceHorizonDays,
+            int passiveExpiryEscalationCount,
             BigDecimal pricePressureSensitivity,
             BigDecimal momentumSensitivity,
             BigDecimal valueSensitivity,

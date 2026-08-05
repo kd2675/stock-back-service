@@ -39,6 +39,8 @@ public record InstitutionPortfolioResponse(
         int decisionIntervalMinutes,
         int buildHorizonDays,
         BigDecimal buildParticipationRate,
+        int rebalanceHorizonDays,
+        int passiveExpiryEscalationCount,
         LocalDateTime nextDecisionAt,
         Long latestDecisionRunId,
         LocalDateTime latestDecisionSlot,
