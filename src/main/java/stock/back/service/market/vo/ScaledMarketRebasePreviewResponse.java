@@ -107,6 +107,7 @@ public record ScaledMarketRebasePreviewResponse(
             BigDecimal currentMarketCapitalizationMultiplier,
             BigDecimal dailyVolumeMultiplier,
             boolean currentMatchesExpectedSourceStructure,
+            boolean currentMatchesTargetStructure,
             boolean currentHoldingReconciled,
             boolean underwriterFloatCleared,
             boolean requiresNewListing

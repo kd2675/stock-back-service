@@ -328,6 +328,12 @@ public class ScaledMarketRebasePreviewService {
                         target.preRebaseReferencePrice()
                 ) == 0
         );
+        boolean currentMatchesTarget = current != null
+                && current.issuedShares() == target.targetIssuedShares()
+                && current.tradableShares() == target.targetTradableShares()
+                && current.initialPrice().compareTo(
+                target.targetReferencePrice()
+        ) == 0;
         boolean currentHoldingReconciled = current != null
                 && current.holdingQuantity() == current.issuedShares();
         return new ScaledMarketRebasePreviewResponse.SymbolGap(
@@ -372,6 +378,7 @@ public class ScaledMarketRebasePreviewService {
                         BigDecimal.valueOf(baseline == null ? 0L : baseline.dailyVolume())
                 ),
                 currentMatchesExpectedSource,
+                currentMatchesTarget,
                 currentHoldingReconciled,
                 underwriterQuantity == 0L,
                 baseline == null

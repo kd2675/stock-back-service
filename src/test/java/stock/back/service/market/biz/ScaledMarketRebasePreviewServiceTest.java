@@ -19,6 +19,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
+import stock.back.service.market.vo.ScaledMarketRebasePreviewResponse;
+
 class ScaledMarketRebasePreviewServiceTest {
 
     private static final LocalDate BASELINE_DATE = LocalDate.of(2027, 2, 9);
@@ -178,6 +180,59 @@ class ScaledMarketRebasePreviewServiceTest {
                         .currentStructureMatchesExpectedSource()
         ).isFalse();
         assertThat(preview.preconditions().shareRebaseReady()).isFalse();
+    }
+
+    @Test
+    void getPreview_rebasedNewSymbol_distinguishesTargetFromPinnedStaging() {
+        jdbcTemplate.update(
+                """
+                update stock_scaled_market_symbol_target
+                   set target_issued_shares = 250,
+                       target_tradable_shares = 120,
+                       target_reference_price = 250.00,
+                       target_market_capitalization = 62500.00
+                 where contract_version = ?
+                   and symbol = 'TEST002'
+                """,
+                CONTRACT_VERSION
+        );
+        jdbcTemplate.update(
+                """
+                update stock_order_book_instrument
+                   set issued_shares = 250,
+                       tradable_shares = 120,
+                       initial_price = 250.00
+                 where symbol = 'TEST002'
+                """
+        );
+        jdbcTemplate.update(
+                """
+                update stock_price
+                   set current_price = 260.00
+                 where symbol = 'TEST002'
+                """
+        );
+        jdbcTemplate.update(
+                """
+                update stock_holding
+                   set quantity = 250
+                 where symbol = 'TEST002'
+                """
+        );
+
+        var target = service.getPreview(CONTRACT_VERSION).symbols().stream()
+                .filter(gap -> "TEST002".equals(gap.symbol()))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(target).extracting(
+                ScaledMarketRebasePreviewResponse.SymbolGap
+                        ::currentMatchesExpectedSourceStructure,
+                ScaledMarketRebasePreviewResponse.SymbolGap
+                        ::currentMatchesTargetStructure,
+                ScaledMarketRebasePreviewResponse.SymbolGap
+                        ::currentHoldingReconciled
+        ).containsExactly(false, true, true);
     }
 
     @Test
