@@ -1,6 +1,5 @@
 package stock.back.service.market.biz;
 
-import stock.back.service.database.entity.OrderSide;
 import stock.back.service.database.repository.StockOrderRepository;
 import stock.back.service.market.vo.OrderBookLevelResponse;
 import stock.back.service.market.vo.OrderBookRecentExecutionResponse;
@@ -29,8 +28,6 @@ final class OrderBookResponseMapper {
 
     static OrderBookTradeSummaryResponse toTradeSummary(String symbol, ResultSet rs) throws SQLException {
         long todayVolume = rs.getLong("today_volume");
-        long buyVolume = rs.getLong("buy_volume");
-        long sellVolume = rs.getLong("sell_volume");
         BigDecimal todayTurnover = MarketQuerySupport.zeroIfNull(rs.getBigDecimal("today_turnover"));
         return new OrderBookTradeSummaryResponse(
                 symbol,
@@ -40,11 +37,6 @@ final class OrderBookResponseMapper {
                 volumeWeightedAveragePrice(todayTurnover, todayVolume),
                 MarketQuerySupport.zeroIfNull(rs.getBigDecimal("high_price")),
                 MarketQuerySupport.zeroIfNull(rs.getBigDecimal("low_price")),
-                buyVolume,
-                sellVolume,
-                MarketQuerySupport.zeroIfNull(rs.getBigDecimal("buy_turnover")),
-                MarketQuerySupport.zeroIfNull(rs.getBigDecimal("sell_turnover")),
-                executionStrength(buyVolume, sellVolume),
                 MarketQuerySupport.zeroIfNull(rs.getBigDecimal("last_price")),
                 MarketQuerySupport.toDateTime(rs.getTimestamp("last_executed_at"))
         );
@@ -54,7 +46,6 @@ final class OrderBookResponseMapper {
         return new RecentExecutionRow(
                 rs.getLong("id"),
                 rs.getString("symbol"),
-                OrderSide.valueOf(rs.getString("side")),
                 rs.getLong("quantity"),
                 rs.getBigDecimal("price"),
                 rs.getBigDecimal("gross_amount"),
@@ -75,7 +66,6 @@ final class OrderBookResponseMapper {
         return new OrderBookRecentExecutionResponse(
                 row.id(),
                 row.symbol(),
-                row.side(),
                 row.quantity(),
                 row.price(),
                 row.grossAmount(),
@@ -91,19 +81,9 @@ final class OrderBookResponseMapper {
         return turnover.divide(BigDecimal.valueOf(volume), 4, RoundingMode.HALF_UP);
     }
 
-    private static BigDecimal executionStrength(long buyVolume, long sellVolume) {
-        if (sellVolume <= 0) {
-            return BigDecimal.ZERO;
-        }
-        return BigDecimal.valueOf(buyVolume)
-                .multiply(BigDecimal.valueOf(100))
-                .divide(BigDecimal.valueOf(sellVolume), 2, RoundingMode.HALF_UP);
-    }
-
     record RecentExecutionRow(
             Long id,
             String symbol,
-            OrderSide side,
             long quantity,
             BigDecimal price,
             BigDecimal grossAmount,

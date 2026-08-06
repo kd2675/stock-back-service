@@ -23,6 +23,7 @@ import stock.back.service.market.vo.AdminSymbolFlowListResponse;
 import stock.back.service.market.vo.AdminTotalAssetHistoryPageResponse;
 import stock.back.service.market.vo.AdminTotalAssetHistoryPointResponse;
 import stock.back.service.market.vo.AdminTotalAssetPeriodSummaryResponse;
+import web.common.core.simulation.SimulationClockSnapshot;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -86,7 +87,7 @@ public class AdminFlowQueryService {
                and cycle.business_date <= ?
                and cycle.scope_type = 'FULL_MARKET'
                and cycle.scope_key = 'ALL'
-             order by cycle.business_date desc
+             order by cycle.business_date desc, cycle.id desc
             """;
 
     static final String INVESTOR_FLOW_HISTORY_SNAPSHOT_SQL = """
@@ -381,20 +382,43 @@ public class AdminFlowQueryService {
             AdminFundFlowScope fundFlowScope,
             AdminFundFlowScope symbolFlowScope
     ) {
-        LocalDateTime todayStart = todayStart();
-        LocalDateTime todayEnd = simulationClockService.currentMarketDateTime();
+        SimulationClockSnapshot clock = simulationClockService.currentSnapshot();
+        AdminMarketFlowWindow window = AdminMarketFlowWindow.current(clock);
         AdminSymbolFlowListResponse symbolFlowList = includeSymbolFlows
-                ? getAdminSymbolFlows(symbolFlowLimit, symbolFlowScope)
-                : new AdminSymbolFlowListResponse(adminSymbolFlowQueryService.countSymbols(), List.of());
+                ? adminSymbolFlowQueryService.getAdminSymbolFlows(
+                        symbolFlowLimit,
+                        normalizeFlowScope(symbolFlowScope),
+                        false,
+                        1,
+                        0,
+                        window
+                )
+                : new AdminSymbolFlowListResponse(
+                        window.simulationTradeDate(),
+                        window.rangeStart(),
+                        window.rangeEnd(),
+                        null,
+                        null,
+                        adminSymbolFlowQueryService.countSymbols(),
+                        List.of(),
+                        List.of()
+                );
         return new AdminFlowOverviewResponse(
-                includeFundFlow ? loadAdminFundFlowBreakdown(normalizeFlowScope(fundFlowScope)) : null,
-                loadAdminOrderFlowSummary(todayStart, todayEnd),
-                loadAdminCorporateActionFlowSummary(todayStart, todayEnd),
-                loadAdminInvestorFlowSummary(todayStart.toLocalDate()),
+                window.simulationTradeDate(),
+                window.rangeStart(),
+                window.rangeEnd(),
+                symbolFlowList.sourceStatus(),
+                symbolFlowList.sourceUpdatedAt(),
+                includeFundFlow
+                        ? loadAdminFundFlowBreakdown(normalizeFlowScope(fundFlowScope), window)
+                        : null,
+                loadAdminOrderFlowSummary(window.rangeStart(), window.rangeEnd()),
+                loadAdminCorporateActionFlowSummary(window.rangeStart(), window.rangeEnd()),
+                loadPreferredInvestorFlowSummary(window.simulationTradeDate()),
                 symbolFlowList.totalCount(),
                 symbolFlowList.symbolFlows(),
                 loadAdminRecentCashFlows(),
-                todayEnd
+                window.rangeEnd()
         );
     }
 
@@ -405,43 +429,56 @@ public class AdminFlowQueryService {
 
     @Transactional(readOnly = true, timeout = 10)
     public AdminFundFlowBreakdownResponse getAdminFundFlowBreakdown(AdminFundFlowScope scope) {
-        return loadAdminFundFlowBreakdown(normalizeFlowScope(scope));
+        AdminMarketFlowWindow window = AdminMarketFlowWindow.current(
+                simulationClockService.currentSnapshot()
+        );
+        return loadAdminFundFlowBreakdown(normalizeFlowScope(scope), window);
     }
 
     @Transactional(readOnly = true, timeout = 10)
     public AdminInvestorFlowSummaryResponse getAdminInvestorFlowSummary() {
-        return loadAdminInvestorFlowSummary(todayStart().toLocalDate());
+        LocalDate simulationTradeDate = simulationClockService.currentSnapshot().simulationDate();
+        return loadPreferredInvestorFlowSummary(simulationTradeDate);
     }
 
     @Transactional(readOnly = true, timeout = 10)
     public AdminInvestorFlowHistoryResponse getAdminInvestorFlowHistory(int days) {
         int normalizedDays = Math.clamp(days, 1, 14);
-        LocalDate rangeEnd = todayStart().toLocalDate();
+        LocalDate rangeEnd = simulationClockService.currentSnapshot().simulationDate();
         LocalDate rangeStart = rangeEnd.minusDays(normalizedDays - 1L);
         Map<LocalDate, Map<String, InvestorCategoryAggregate>> aggregatesByDate = new LinkedHashMap<>();
         Map<LocalDate, InvestorFlowCycleSource> cycleSourcesByDate = new LinkedHashMap<>();
         aggregatesByDate.put(rangeEnd, loadLiveInvestorFlowAggregates(rangeEnd));
 
-        LocalDate lastClosedDate = rangeEnd.minusDays(1);
-        if (!lastClosedDate.isBefore(rangeStart)) {
-            loadInvestorFlowCycleSources(rangeStart, lastClosedDate).forEach(source ->
-                    cycleSourcesByDate.put(source.businessDate(), source));
-            loadClosedInvestorFlowAggregates(rangeStart, lastClosedDate).forEach(datedAggregate ->
-                    aggregatesByDate
-                            .computeIfAbsent(datedAggregate.simulationTradeDate(), ignored -> new LinkedHashMap<>())
-                            .put(datedAggregate.aggregate().category(), datedAggregate.aggregate()));
-        }
+        loadInvestorFlowCycleSources(rangeStart, rangeEnd).forEach(source ->
+                cycleSourcesByDate.putIfAbsent(source.businessDate(), source));
+        Map<LocalDate, Map<String, InvestorCategoryAggregate>> closedAggregatesByDate =
+                new LinkedHashMap<>();
+        loadClosedInvestorFlowAggregates(rangeStart, rangeEnd).forEach(datedAggregate ->
+                closedAggregatesByDate
+                        .computeIfAbsent(
+                                datedAggregate.simulationTradeDate(),
+                                ignored -> new LinkedHashMap<>()
+                        )
+                        .put(datedAggregate.aggregate().category(), datedAggregate.aggregate()));
 
         List<AdminInvestorFlowSummaryResponse> dailyFlows = new ArrayList<>(normalizedDays);
         for (int dayOffset = 0; dayOffset < normalizedDays; dayOffset++) {
             LocalDate simulationTradeDate = rangeEnd.minusDays(dayOffset);
             if (simulationTradeDate.equals(rangeEnd)) {
+                InvestorFlowCycleSource currentCycle = cycleSourcesByDate.get(simulationTradeDate);
+                boolean hasClosedSnapshot = resolveInvestorFlowSourceStatus(currentCycle)
+                        == AdminInvestorFlowSourceStatus.CLOSED_SNAPSHOT;
                 dailyFlows.add(toInvestorFlowSummary(
                         simulationTradeDate,
-                        aggregatesByDate.getOrDefault(simulationTradeDate, Map.of()),
-                        AdminInvestorFlowSourceStatus.LIVE_ASYNC,
-                        null,
-                        null
+                        hasClosedSnapshot
+                                ? closedAggregatesByDate.getOrDefault(simulationTradeDate, Map.of())
+                                : aggregatesByDate.getOrDefault(simulationTradeDate, Map.of()),
+                        hasClosedSnapshot
+                                ? AdminInvestorFlowSourceStatus.CLOSED_SNAPSHOT
+                                : AdminInvestorFlowSourceStatus.LIVE_ASYNC,
+                        hasClosedSnapshot ? currentCycle.closeRunId() : null,
+                        hasClosedSnapshot ? currentCycle.updatedAt() : null
                 ));
                 continue;
             }
@@ -449,7 +486,7 @@ public class AdminFlowQueryService {
             AdminInvestorFlowSourceStatus sourceStatus = resolveInvestorFlowSourceStatus(cycleSource);
             dailyFlows.add(toInvestorFlowSummary(
                     simulationTradeDate,
-                    aggregatesByDate.getOrDefault(simulationTradeDate, Map.of()),
+                    closedAggregatesByDate.getOrDefault(simulationTradeDate, Map.of()),
                     sourceStatus,
                     cycleSource == null ? null : cycleSource.closeRunId(),
                     cycleSource == null ? null : cycleSource.updatedAt()
@@ -717,8 +754,11 @@ public class AdminFlowQueryService {
         return holdingQuantity - reservedSellQuantity;
     }
 
-    private AdminFundFlowBreakdownResponse loadAdminFundFlowBreakdown(AdminFundFlowScope scope) {
-        LocalDateTime generatedAt = simulationClockService.currentMarketDateTime();
+    private AdminFundFlowBreakdownResponse loadAdminFundFlowBreakdown(
+            AdminFundFlowScope scope,
+            AdminMarketFlowWindow window
+    ) {
+        LocalDateTime generatedAt = window.rangeEnd();
         List<AdminParticipantFundFlowResponse> categories;
         if (scope == AdminFundFlowScope.ALL) {
             categories = jdbcClient.sql(FUND_FLOW_BREAKDOWN_SQL)
@@ -728,7 +768,7 @@ public class AdminFlowQueryService {
                     ))
                     .list();
         } else {
-            LocalDateTime rangeStart = todayStart();
+            LocalDateTime rangeStart = window.rangeStart();
             categories = jdbcClient.sql(FUND_FLOW_BREAKDOWN_RECENT_SIMULATION_DAY_SQL)
                     .param(rangeStart)
                     .param(generatedAt)
@@ -764,7 +804,29 @@ public class AdminFlowQueryService {
                 .single();
     }
 
-    private AdminInvestorFlowSummaryResponse loadAdminInvestorFlowSummary(LocalDate simulationTradeDate) {
+    private AdminInvestorFlowSummaryResponse loadPreferredInvestorFlowSummary(
+            LocalDate simulationTradeDate
+    ) {
+        InvestorFlowCycleSource cycleSource = loadInvestorFlowCycleSources(
+                simulationTradeDate,
+                simulationTradeDate
+        ).stream().findFirst().orElse(null);
+        if (resolveInvestorFlowSourceStatus(cycleSource)
+                == AdminInvestorFlowSourceStatus.CLOSED_SNAPSHOT) {
+            Map<String, InvestorCategoryAggregate> closedAggregates = new LinkedHashMap<>();
+            loadClosedInvestorFlowAggregates(simulationTradeDate, simulationTradeDate)
+                    .forEach(datedAggregate -> closedAggregates.put(
+                            datedAggregate.aggregate().category(),
+                            datedAggregate.aggregate()
+                    ));
+            return toInvestorFlowSummary(
+                    simulationTradeDate,
+                    closedAggregates,
+                    AdminInvestorFlowSourceStatus.CLOSED_SNAPSHOT,
+                    cycleSource.closeRunId(),
+                    cycleSource.updatedAt()
+            );
+        }
         return toInvestorFlowSummary(
                 simulationTradeDate,
                 loadLiveInvestorFlowAggregates(simulationTradeDate),

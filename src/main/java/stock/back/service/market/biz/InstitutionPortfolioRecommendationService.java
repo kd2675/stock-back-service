@@ -70,6 +70,8 @@ public class InstitutionPortfolioRecommendationService {
                                 symbol.tradableShares()
                         ))
                         .toList());
+        Map<String, InstitutionalOwnership> ownershipBySymbol =
+                findInstitutionalOwnership();
         long currentPortfolioCount = jdbcClient.sql(
                         """
                         select count(*)
@@ -90,21 +92,43 @@ public class InstitutionPortfolioRecommendationService {
         );
         List<InstitutionPortfolioRecommendationResponse.Symbol> symbols =
                 marketSymbols.stream()
-                        .map(symbol -> new InstitutionPortfolioRecommendationResponse.Symbol(
-                                symbol.symbol(),
-                                symbol.name(),
-                                symbol.tradableShares(),
-                                symbol.currentPrice(),
-                                weights.getOrDefault(symbol.symbol(), BigDecimal.ZERO),
-                                referenceVolumes.get(symbol.symbol()).referenceDailyVolume(),
-                                referenceVolumes.get(symbol.symbol())
-                                        .referenceDailyVolumeRate(),
-                                referenceVolumes.get(symbol.symbol()).completedHistoryDays(),
-                                referenceVolumes.get(symbol.symbol()).source(),
-                                symbol.marketEnabled()
-                                        ? "ACTIVE"
-                                        : "PENDING_MARKET_ACTIVATION"
-                        ))
+                        .map(symbol -> {
+                            InstitutionalOwnership ownership = ownershipBySymbol
+                                    .getOrDefault(
+                                            symbol.symbol(),
+                                            InstitutionalOwnership.EMPTY
+                                    );
+                            return new InstitutionPortfolioRecommendationResponse.Symbol(
+                                    symbol.symbol(),
+                                    symbol.name(),
+                                    symbol.tradableShares(),
+                                    symbol.currentPrice(),
+                                    weights.getOrDefault(
+                                            symbol.symbol(),
+                                            BigDecimal.ZERO
+                                    ),
+                                    referenceVolumes.get(symbol.symbol())
+                                            .referenceDailyVolume(),
+                                    referenceVolumes.get(symbol.symbol())
+                                            .referenceDailyVolumeRate(),
+                                    referenceVolumes.get(symbol.symbol())
+                                            .completedHistoryDays(),
+                                    referenceVolumes.get(symbol.symbol()).source(),
+                                    symbol.marketEnabled()
+                                            ? "ACTIVE"
+                                            : "PENDING_MARKET_ACTIVATION",
+                                    ownership.currentQuantity(),
+                                    ownershipRate(
+                                            ownership.currentQuantity(),
+                                            symbol.tradableShares()
+                                    ),
+                                    ownership.projectedQuantity(),
+                                    ownershipRate(
+                                            ownership.projectedQuantity(),
+                                            symbol.tradableShares()
+                                    )
+                            );
+                        })
                         .toList();
         List<InstitutionPortfolioRecommendationResponse.Style> styles =
                 InstitutionPortfolioPolicyCatalog.policies().stream()
@@ -145,6 +169,23 @@ public class InstitutionPortfolioRecommendationService {
         int activeSymbolCount = (int) marketSymbols.stream()
                 .filter(MarketSymbol::marketEnabled)
                 .count();
+        long totalTradableShares = marketSymbols.stream()
+                .mapToLong(MarketSymbol::tradableShares)
+                .reduce(0L, Math::addExact);
+        long currentInstitutionalHoldingQuantity = marketSymbols.stream()
+                .map(symbol -> ownershipBySymbol.getOrDefault(
+                        symbol.symbol(),
+                        InstitutionalOwnership.EMPTY
+                ))
+                .mapToLong(InstitutionalOwnership::currentQuantity)
+                .reduce(0L, Math::addExact);
+        long projectedInstitutionalHoldingQuantity = marketSymbols.stream()
+                .map(symbol -> ownershipBySymbol.getOrDefault(
+                        symbol.symbol(),
+                        InstitutionalOwnership.EMPTY
+                ))
+                .mapToLong(InstitutionalOwnership::projectedQuantity)
+                .reduce(0L, Math::addExact);
         return new InstitutionPortfolioRecommendationResponse(
                 activeSymbolCount,
                 marketSymbols.size(),
@@ -156,8 +197,93 @@ public class InstitutionPortfolioRecommendationService {
                 MIN_AUM_RATE,
                 MAX_AUM_RATE,
                 recommendedAumAmount(totalMarketCapitalization, defaultAumRate),
+                totalTradableShares,
+                currentInstitutionalHoldingQuantity,
+                ownershipRate(
+                        currentInstitutionalHoldingQuantity,
+                        totalTradableShares
+                ),
+                projectedInstitutionalHoldingQuantity,
+                ownershipRate(
+                        projectedInstitutionalHoldingQuantity,
+                        totalTradableShares
+                ),
                 styles,
                 symbols
+        );
+    }
+
+    private Map<String, InstitutionalOwnership> findInstitutionalOwnership() {
+        return jdbcClient.sql(
+                        """
+                        select instrument.symbol,
+                               coalesce(holding.quantity, 0) as current_quantity,
+                               coalesce(program.buy_quantity, 0) as buy_quantity,
+                               coalesce(program.sell_quantity, 0) as sell_quantity
+                          from stock_order_book_instrument instrument
+                          left join (
+                              select holding.symbol,
+                                     sum(holding.quantity) as quantity
+                                from stock_holding holding
+                                join stock_account account
+                                  on account.id = holding.account_id
+                                 and account.participant_category =
+                                     'INSTITUTIONAL_INVESTOR'
+                               group by holding.symbol
+                          ) holding
+                            on holding.symbol = instrument.symbol
+                          left join (
+                              select symbol,
+                                     sum(case when side = 'BUY'
+                                              then remaining_quantity
+                                                   + committed_quantity
+                                              else 0 end) as buy_quantity,
+                                     sum(case when side = 'SELL'
+                                              then remaining_quantity
+                                                   + committed_quantity
+                                              else 0 end) as sell_quantity
+                                from stock_institution_execution_program
+                               where status in ('ACTIVE', 'WAITING_MINIMUM_LOT')
+                               group by symbol
+                          ) program
+                            on program.symbol = instrument.symbol
+                         where instrument.enabled = true
+                         order by instrument.symbol
+                        """
+                )
+                .query((rs, rowNum) -> {
+                    long currentQuantity = rs.getLong("current_quantity");
+                    long projectedQuantity = Math.subtractExact(
+                            Math.addExact(
+                                    currentQuantity,
+                                    rs.getLong("buy_quantity")
+                            ),
+                            rs.getLong("sell_quantity")
+                    );
+                    return Map.entry(
+                            rs.getString("symbol"),
+                            new InstitutionalOwnership(
+                                    currentQuantity,
+                                    projectedQuantity
+                            )
+                    );
+                })
+                .list()
+                .stream()
+                .collect(java.util.stream.Collectors.toUnmodifiableMap(
+                        Map.Entry::getKey,
+                        Map.Entry::getValue
+                ));
+    }
+
+    private BigDecimal ownershipRate(long quantity, long tradableShares) {
+        if (tradableShares <= 0L) {
+            return BigDecimal.ZERO.setScale(8, RoundingMode.HALF_UP);
+        }
+        return BigDecimal.valueOf(quantity).divide(
+                BigDecimal.valueOf(tradableShares),
+                8,
+                RoundingMode.HALF_UP
         );
     }
 
@@ -217,5 +343,14 @@ public class InstitutionPortfolioRecommendationService {
         BigDecimal marketCapitalization() {
             return currentPrice.multiply(BigDecimal.valueOf(tradableShares));
         }
+    }
+
+    private record InstitutionalOwnership(
+            long currentQuantity,
+            long projectedQuantity
+    ) {
+
+        private static final InstitutionalOwnership EMPTY =
+                new InstitutionalOwnership(0L, 0L);
     }
 }

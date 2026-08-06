@@ -178,7 +178,7 @@ public class InstrumentMarketReportAnalyticsQueryService {
                         """
                         select simulation_trade_date,
                                close_price,
-                               buy_quantity,
+                               execution_quantity,
                                turnover_amount,
                                high_price,
                                low_price,
@@ -193,7 +193,7 @@ public class InstrumentMarketReportAnalyticsQueryService {
                           from (
                                 select simulation_trade_date,
                                        close_price,
-                                       buy_quantity,
+                                       execution_quantity,
                                        turnover_amount,
                                        high_price,
                                        low_price,
@@ -241,7 +241,7 @@ public class InstrumentMarketReportAnalyticsQueryService {
                         new HistoryRow(
                                 rs.getObject("simulation_trade_date", LocalDate.class),
                                 rs.getBigDecimal("close_price"),
-                                rs.getLong("buy_quantity"),
+                                rs.getLong("execution_quantity"),
                                 rs.getBigDecimal("turnover_amount"),
                                 rs.getBigDecimal("high_price"),
                                 rs.getBigDecimal("low_price"),

@@ -2,11 +2,14 @@ package stock.back.service.market.biz;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import stock.back.service.database.repository.StockOrderBookInstrumentRepository;
 import stock.back.service.market.vo.AdminFundFlowScope;
 import stock.back.service.market.vo.AdminInvestorFlowSourceStatus;
+import stock.back.service.market.vo.AdminMarketFlowSourceStatus;
 import stock.back.service.market.vo.AdminParticipantScope;
+import web.common.core.simulation.SimulationClockSnapshot;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -176,9 +179,12 @@ class AdminFlowQueryServiceTest {
         assertThat(today.symbolFlows()).hasSize(1);
         assertThat(today.symbolFlows().getFirst().executionCount()).isEqualTo(1L);
         assertThat(today.symbolFlows().getFirst().buyQuantity()).isEqualTo(3L);
-        assertThat(today.symbolFlows().getFirst().currentPrice()).isNull();
-        assertThat(today.symbolFlows().getFirst().previousClose()).isNull();
-        assertThat(today.symbolFlows().getFirst().changeRate()).isNull();
+        assertThat(today.symbolFlows().getFirst().currentPrice())
+                .isEqualByComparingTo(new BigDecimal("110.00"));
+        assertThat(today.symbolFlows().getFirst().previousClose())
+                .isEqualByComparingTo(new BigDecimal("100.00"));
+        assertThat(today.symbolFlows().getFirst().changeRate())
+                .isEqualByComparingTo(new BigDecimal("10.0000"));
         var yesterday = response.dailyCumulativeFlows().get(1);
         assertThat(yesterday.simulationTradeDate()).isEqualTo(SIMULATION_DAY_START.minusDays(1).toLocalDate());
         assertThat(yesterday.symbolFlows().getFirst().executionCount()).isEqualTo(7L);
@@ -200,6 +206,89 @@ class AdminFlowQueryServiceTest {
         assertThat(olderResponse.dailyCumulativeFlows().get(1).symbolFlows().getFirst().buyQuantity()).isEqualTo(9L);
         assertThat(olderResponse.dailyCumulativeFlows().get(1).symbolFlows().getFirst().currentPrice()).isNull();
         assertThat(olderResponse.dailyCumulativeFlows().get(1).symbolFlows().getFirst().changeRate()).isNull();
+    }
+
+    @Test
+    void getAdminSymbolFlows_postCloseBeforeMidnight_keepsFrozenCloseAndSameDayLedger() {
+        LocalDateTime postCloseNow = SIMULATION_DAY_START.plusHours(22);
+        JdbcTemplate jdbcTemplate = createJdbcTemplate(
+                "admin_symbol_flow_post_close_before_midnight_test"
+        );
+        AdminFlowQueryService service = createService(jdbcTemplate, postCloseNow);
+        seedSymbolFlow(jdbcTemplate);
+        insertSymbolExecutionAt(
+                jdbcTemplate,
+                1L,
+                "STOCK001",
+                "BUY",
+                7L,
+                "840.00",
+                "830.00",
+                SIMULATION_DAY_START.plusHours(17)
+        );
+        insertSymbolExecutionAt(
+                jdbcTemplate,
+                2L,
+                "STOCK001",
+                "SELL",
+                7L,
+                "840.00",
+                "835.00",
+                SIMULATION_DAY_START.plusHours(17)
+        );
+        jdbcTemplate.update(
+                """
+                insert into stock_market_close_run(
+                    id, symbol, business_date, status, completed_at
+                ) values (500, null, ?, 'COMPLETED', ?)
+                """,
+                SIMULATION_DAY_START.toLocalDate(),
+                SIMULATION_DAY_START.plusHours(18)
+        );
+        jdbcTemplate.update(
+                """
+                insert into stock_post_close_cycle(
+                    id, business_date, close_run_id, scope_type, scope_key,
+                    cycle_kind, phase, status, updated_at
+                ) values (
+                    500, ?, 500, 'FULL_MARKET', 'ALL',
+                    'TRADING', 'LEDGER_FROZEN', 'PENDING', ?
+                )
+                """,
+                SIMULATION_DAY_START.toLocalDate(),
+                SIMULATION_DAY_START.plusHours(18)
+        );
+        jdbcTemplate.update(
+                """
+                insert into stock_close_price_snapshot(
+                    close_cycle_id, close_run_id, symbol,
+                    close_price, previous_close, snapshot_at
+                ) values (500, 500, 'STOCK001', 120.00, 100.00, ?)
+                """,
+                SIMULATION_DAY_START.plusHours(18)
+        );
+        jdbcTemplate.update(
+                """
+                update stock_price
+                   set current_price = 120.00,
+                       previous_close = 120.00
+                 where symbol = 'STOCK001'
+                """
+        );
+
+        var response = service.getAdminSymbolFlows(0);
+        var symbolFlow = response.symbolFlows().getFirst();
+
+        assertThat(response.simulationTradeDate())
+                .isEqualTo(SIMULATION_DAY_START.toLocalDate());
+        assertThat(response.rangeEnd()).isEqualTo(postCloseNow);
+        assertThat(response.sourceStatus())
+                .isEqualTo(AdminMarketFlowSourceStatus.POST_CLOSE_FROZEN);
+        assertThat(symbolFlow.currentPrice()).isEqualByComparingTo("120.00");
+        assertThat(symbolFlow.previousClose()).isEqualByComparingTo("100.00");
+        assertThat(symbolFlow.changeRate()).isEqualByComparingTo("20.0000");
+        assertThat(symbolFlow.executionQuantity()).isEqualTo(7L);
+        assertThat(symbolFlow.turnoverAmount()).isEqualByComparingTo("840.00");
     }
 
     @Test
@@ -535,14 +624,49 @@ class AdminFlowQueryServiceTest {
     }
 
     private AdminFlowQueryService createService(JdbcTemplate jdbcTemplate) {
+        return createService(jdbcTemplate, SIMULATION_NOW);
+    }
+
+    private AdminFlowQueryService createService(
+            JdbcTemplate jdbcTemplate,
+            LocalDateTime simulationNow
+    ) {
         StockOrderBookInstrumentRepository stockOrderBookInstrumentRepository = mock(StockOrderBookInstrumentRepository.class);
         SimulationClockService simulationClockService = mock(SimulationClockService.class);
-        when(simulationClockService.currentMarketDayStart()).thenReturn(SIMULATION_DAY_START);
-        when(simulationClockService.currentMarketDateTime()).thenReturn(SIMULATION_NOW);
+        when(simulationClockService.currentSnapshot()).thenReturn(
+                simulationClockSnapshot(simulationNow)
+        );
+        when(simulationClockService.currentMarketDayStart()).thenReturn(
+                simulationNow.toLocalDate().atStartOfDay()
+        );
+        when(simulationClockService.currentMarketDateTime()).thenReturn(simulationNow);
+        AdminMarketFlowPriceSourceResolver priceSourceResolver =
+                new AdminMarketFlowPriceSourceResolver(JdbcClient.create(jdbcTemplate));
         return new AdminFlowQueryService(
                 jdbcTemplate,
-                new AdminSymbolFlowQueryService(jdbcTemplate, stockOrderBookInstrumentRepository, simulationClockService),
+                new AdminSymbolFlowQueryService(
+                        jdbcTemplate,
+                        stockOrderBookInstrumentRepository,
+                        simulationClockService,
+                        priceSourceResolver
+                ),
                 simulationClockService
+        );
+    }
+
+    private SimulationClockSnapshot simulationClockSnapshot(LocalDateTime simulationNow) {
+        return new SimulationClockSnapshot(
+                simulationNow.toLocalDate(),
+                simulationNow,
+                simulationNow.toLocalDate().atStartOfDay(),
+                simulationNow,
+                simulationNow.toLocalDate().atStartOfDay(),
+                7200,
+                true,
+                false,
+                0L,
+                simulationNow.minusMinutes(1),
+                simulationNow
         );
     }
 
@@ -634,6 +758,17 @@ class AdminFlowQueryServiceTest {
                     pending_corporate_action_count bigint not null default 0,
                     last_executed_at timestamp,
                     created_at timestamp not null
+                )
+                """);
+        jdbcTemplate.execute("""
+                create table stock_close_price_snapshot (
+                    id bigint primary key auto_increment,
+                    close_cycle_id bigint not null,
+                    close_run_id bigint,
+                    symbol varchar(20) not null,
+                    close_price decimal(19, 2) not null,
+                    previous_close decimal(19, 2) not null,
+                    snapshot_at timestamp not null
                 )
                 """);
         jdbcTemplate.execute("""

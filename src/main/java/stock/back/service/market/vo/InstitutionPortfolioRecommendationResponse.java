@@ -14,6 +14,11 @@ public record InstitutionPortfolioRecommendationResponse(
         BigDecimal minAumRateOfMarketCap,
         BigDecimal maxAumRateOfMarketCap,
         BigDecimal recommendedAumAmountPerPortfolio,
+        long totalTradableShares,
+        long currentInstitutionalHoldingQuantity,
+        BigDecimal currentInstitutionalOwnershipRate,
+        long projectedInstitutionalHoldingQuantity,
+        BigDecimal projectedInstitutionalOwnershipRate,
         List<Style> styles,
         List<Symbol> symbols
 ) {
@@ -63,7 +68,11 @@ public record InstitutionPortfolioRecommendationResponse(
             BigDecimal recommendedReferenceDailyVolumeRate,
             int referenceVolumeHistoryDays,
             String referenceVolumeSource,
-            String marketActivationStatus
+            String marketActivationStatus,
+            long currentInstitutionalHoldingQuantity,
+            BigDecimal currentInstitutionalOwnershipRate,
+            long projectedInstitutionalHoldingQuantity,
+            BigDecimal projectedInstitutionalOwnershipRate
     ) {
     }
 }

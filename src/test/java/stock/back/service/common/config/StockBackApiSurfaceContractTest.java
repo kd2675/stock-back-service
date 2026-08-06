@@ -74,6 +74,7 @@ class StockBackApiSurfaceContractTest {
             "GET /api/stock/v1/markets/admin/fund-flow-breakdown",
             "GET /api/stock/v1/markets/admin/investor-flow-history",
             "GET /api/stock/v1/markets/admin/investor-flow-summary",
+            "GET /api/stock/v1/markets/admin/market-index",
             "POST /api/stock/v1/markets/admin/scaled-market/contracts/{contractVersion}/price-capital-rebase-plans",
             "GET /api/stock/v1/markets/admin/scaled-market/contracts/{contractVersion}/rebase-preview",
             "POST /api/stock/v1/markets/admin/scaled-market/contracts/{contractVersion}/symbols/{symbol}/liquidity-distribution-plans",

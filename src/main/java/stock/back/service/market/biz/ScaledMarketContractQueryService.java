@@ -1,9 +1,13 @@
 package stock.back.service.market.biz;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -15,6 +19,7 @@ import stock.back.service.market.vo.ScaledMarketOverviewResponse;
 public class ScaledMarketContractQueryService {
 
     private static final BigDecimal ONE = BigDecimal.ONE;
+    private static final BigDecimal BASE_INDEX_VALUE = new BigDecimal("1000.0000");
     private static final BigDecimal WEIGHT_TOLERANCE = new BigDecimal("0.00000001");
 
     private final JdbcClient jdbcClient;
@@ -47,6 +52,8 @@ public class ScaledMarketContractQueryService {
         ScaledMarketOverviewResponse.Contract activeContract = activeRows.isEmpty()
                 ? null
                 : toContract(activeRows.getFirst());
+        ScaledMarketOverviewResponse.ObservedMarket observedMarket =
+                findLatestObservedMarket();
         List<ScaledMarketOverviewResponse.Contract> draftContracts =
                 findDraftContracts().stream()
                         .map(this::toContract)
@@ -57,7 +64,8 @@ public class ScaledMarketContractQueryService {
                         .toList();
         return new ScaledMarketOverviewResponse(
                 activeBusinessDate,
-                findLatestObservedMarket(),
+                observedMarket,
+                calculateMarketIndex(activeContract, observedMarket),
                 activeContract,
                 draftContracts,
                 scheduledContracts
@@ -339,6 +347,86 @@ public class ScaledMarketContractQueryService {
         return value.subtract(ONE).abs().compareTo(WEIGHT_TOLERANCE) <= 0;
     }
 
+    private ScaledMarketOverviewResponse.MarketIndex calculateMarketIndex(
+            ScaledMarketOverviewResponse.Contract activeContract,
+            ScaledMarketOverviewResponse.ObservedMarket observedMarket
+    ) {
+        if (activeContract == null || observedMarket.businessDate() == null) {
+            return null;
+        }
+        List<ScaledMarketOverviewResponse.SymbolTarget> matureTargets =
+                activeContract.symbolTargets().stream()
+                        .filter(target -> "MATURE".equals(target.lifecycleStatus()))
+                        .toList();
+        if (matureTargets.isEmpty()) {
+            return null;
+        }
+        Map<String, ScaledMarketOverviewResponse.ObservedSymbol> observedBySymbol =
+                observedMarket.symbols().stream()
+                        .collect(Collectors.toMap(
+                                ScaledMarketOverviewResponse.ObservedSymbol::symbol,
+                                Function.identity()
+                        ));
+        BigDecimal referenceMarketCapitalization = matureTargets.stream()
+                .map(ScaledMarketOverviewResponse.SymbolTarget::targetMarketCapitalization)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal previousCloseMarketCapitalization = BigDecimal.ZERO;
+        BigDecimal currentMarketCapitalization = BigDecimal.ZERO;
+        int constituentCount = 0;
+        for (ScaledMarketOverviewResponse.SymbolTarget target : matureTargets) {
+            ScaledMarketOverviewResponse.ObservedSymbol observed =
+                    observedBySymbol.get(target.symbol());
+            if (observed == null
+                    || observed.closePrice().signum() <= 0
+                    || observed.previousClose().signum() <= 0) {
+                continue;
+            }
+            BigDecimal fixedShares = BigDecimal.valueOf(target.targetIssuedShares());
+            previousCloseMarketCapitalization = previousCloseMarketCapitalization.add(
+                    observed.previousClose().multiply(fixedShares)
+            );
+            currentMarketCapitalization = currentMarketCapitalization.add(
+                    observed.closePrice().multiply(fixedShares)
+            );
+            constituentCount++;
+        }
+        if (constituentCount == 0
+                || referenceMarketCapitalization.signum() <= 0
+                || previousCloseMarketCapitalization.signum() <= 0) {
+            return null;
+        }
+        BigDecimal previousCloseValue = previousCloseMarketCapitalization
+                .multiply(BASE_INDEX_VALUE)
+                .divide(referenceMarketCapitalization, 4, RoundingMode.HALF_UP);
+        BigDecimal currentValue = currentMarketCapitalization
+                .multiply(BASE_INDEX_VALUE)
+                .divide(referenceMarketCapitalization, 4, RoundingMode.HALF_UP);
+        BigDecimal changeValue = currentValue.subtract(previousCloseValue)
+                .setScale(4, RoundingMode.HALF_UP);
+        BigDecimal changeRate = currentMarketCapitalization
+                .divide(previousCloseMarketCapitalization, 8, RoundingMode.HALF_UP)
+                .subtract(BigDecimal.ONE);
+        return new ScaledMarketOverviewResponse.MarketIndex(
+                "ZEROQ 전체 장 지수",
+                "CONTRACT_FIXED_SHARE_MARKET_CAP_WEIGHTED",
+                activeContract.contractVersion(),
+                activeContract.referenceMarket(),
+                activeContract.referenceDate(),
+                observedMarket.businessDate(),
+                constituentCount,
+                matureTargets.size(),
+                constituentCount == matureTargets.size(),
+                BASE_INDEX_VALUE,
+                previousCloseValue,
+                currentValue,
+                changeValue,
+                changeRate,
+                referenceMarketCapitalization.setScale(2, RoundingMode.HALF_UP),
+                previousCloseMarketCapitalization.setScale(2, RoundingMode.HALF_UP),
+                currentMarketCapitalization.setScale(2, RoundingMode.HALF_UP)
+        );
+    }
+
     private ScaledMarketOverviewResponse.ObservedMarket findLatestObservedMarket() {
         CompletedRun run = jdbcClient.sql(
                         """
@@ -375,7 +463,8 @@ public class ScaledMarketContractQueryService {
                 jdbcClient.sql(
                                 """
                                 select symbol, issued_shares, tradable_shares,
-                                       close_price, buy_quantity, turnover_amount
+                                       close_price, previous_close,
+                                       execution_quantity, turnover_amount
                                   from stock_order_book_daily_snapshot
                                  where close_run_id = :closeRunId
                                  order by symbol
@@ -385,15 +474,20 @@ public class ScaledMarketContractQueryService {
                         .query((rs, rowNum) -> {
                             long issuedShares = rs.getLong("issued_shares");
                             BigDecimal closePrice = rs.getBigDecimal("close_price");
+                            BigDecimal previousClose = rs.getBigDecimal("previous_close");
                             return new ScaledMarketOverviewResponse.ObservedSymbol(
                                     rs.getString("symbol"),
                                     issuedShares,
                                     rs.getLong("tradable_shares"),
                                     closePrice,
+                                    previousClose,
                                     closePrice.multiply(BigDecimal.valueOf(
                                             issuedShares
                                     )),
-                                    rs.getLong("buy_quantity"),
+                                    previousClose.multiply(BigDecimal.valueOf(
+                                            issuedShares
+                                    )),
+                                    rs.getLong("execution_quantity"),
                                     rs.getBigDecimal("turnover_amount")
                             );
                         })

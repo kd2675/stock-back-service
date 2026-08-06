@@ -68,10 +68,6 @@ public class OrderBookQueryService {
                   coalesce(sum(case when side = 'BUY' then 1 else 0 end), 0) as today_execution_count,
                   coalesce(sum(case when side = 'BUY' then quantity else 0 end), 0) as today_volume,
                   coalesce(sum(case when side = 'BUY' then gross_amount else 0 end), 0) as today_turnover,
-                  coalesce(sum(case when side = 'BUY' then quantity else 0 end), 0) as buy_volume,
-                  coalesce(sum(case when side = 'SELL' then quantity else 0 end), 0) as sell_volume,
-                  coalesce(sum(case when side = 'BUY' then gross_amount else 0 end), 0) as buy_turnover,
-                  coalesce(sum(case when side = 'SELL' then gross_amount else 0 end), 0) as sell_turnover,
                   min(case when side = 'BUY' then price end) as low_price,
                   max(case when side = 'BUY' then price end) as high_price,
                   (select e.price
@@ -108,7 +104,6 @@ public class OrderBookQueryService {
         String sql = """
                 select id,
                        symbol,
-                       side,
                        quantity,
                        price,
                        gross_amount,
@@ -116,6 +111,7 @@ public class OrderBookQueryService {
                   from stock_execution
                  where symbol = ?
                    and source = 'INTERNAL_ORDER_BOOK'
+                   and side = 'BUY'
                  order by executed_at desc, id desc
                  limit 30
                 """;

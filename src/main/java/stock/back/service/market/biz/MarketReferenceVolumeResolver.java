@@ -105,11 +105,11 @@ public class MarketReferenceVolumeResolver {
         List<DailyVolume> rows = jdbcClient.sql(
                         """
                         select latest.symbol,
-                               latest.buy_quantity
+                               latest.execution_quantity
                           from (
                                 select snapshot.symbol,
                                        snapshot.simulation_trade_date,
-                                       snapshot.buy_quantity,
+                                       snapshot.execution_quantity,
                                        row_number() over (
                                            partition by snapshot.symbol
                                            order by snapshot.simulation_trade_date desc,
@@ -130,7 +130,7 @@ public class MarketReferenceVolumeResolver {
                 .param("symbols", symbols)
                 .query((rs, rowNum) -> new DailyVolume(
                         rs.getString("symbol"),
-                        Math.max(0L, rs.getLong("buy_quantity"))
+                        Math.max(0L, rs.getLong("execution_quantity"))
                 ))
                 .list();
         Map<String, Long> volumes = new LinkedHashMap<>();

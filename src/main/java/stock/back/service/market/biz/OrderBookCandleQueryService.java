@@ -217,7 +217,7 @@ public class OrderBookCandleQueryService {
                                high_price,
                                low_price,
                                last_execution_price,
-                               buy_quantity,
+                               execution_quantity,
                                turnover_amount,
                                execution_count
                           from (
@@ -256,7 +256,7 @@ public class OrderBookCandleQueryService {
                         rs.getBigDecimal("high_price"),
                         rs.getBigDecimal("low_price"),
                         rs.getBigDecimal("last_execution_price"),
-                        rs.getLong("buy_quantity"),
+                        rs.getLong("execution_quantity"),
                         MarketQuerySupport.zeroIfNull(rs.getBigDecimal("turnover_amount")),
                         rs.getLong("execution_count")
                 ))

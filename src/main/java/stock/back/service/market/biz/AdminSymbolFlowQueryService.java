@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import stock.back.service.database.repository.StockOrderBookInstrumentRepository;
 import stock.back.service.market.vo.AdminFundFlowScope;
+import stock.back.service.market.vo.AdminMarketFlowSourceStatus;
 import stock.back.service.market.vo.AdminSymbolFlowDailyCumulativeResponse;
 import stock.back.service.market.vo.AdminSymbolFlowListResponse;
 import stock.back.service.market.vo.AdminSymbolFlowResponse;
@@ -59,15 +60,18 @@ public class AdminSymbolFlowQueryService {
     private final JdbcClient jdbcClient;
     private final StockOrderBookInstrumentRepository stockOrderBookInstrumentRepository;
     private final SimulationClockService simulationClockService;
+    private final AdminMarketFlowPriceSourceResolver priceSourceResolver;
 
     public AdminSymbolFlowQueryService(
             JdbcTemplate jdbcTemplate,
             StockOrderBookInstrumentRepository stockOrderBookInstrumentRepository,
-            SimulationClockService simulationClockService
+            SimulationClockService simulationClockService,
+            AdminMarketFlowPriceSourceResolver priceSourceResolver
     ) {
         this.jdbcClient = JdbcClient.create(jdbcTemplate);
         this.stockOrderBookInstrumentRepository = stockOrderBookInstrumentRepository;
         this.simulationClockService = simulationClockService;
+        this.priceSourceResolver = priceSourceResolver;
     }
 
     @Transactional(readOnly = true, timeout = 10)
@@ -104,12 +108,35 @@ public class AdminSymbolFlowQueryService {
             int dailyCumulativeDays,
             int dailyCumulativeDayOffset
     ) {
+        return getAdminSymbolFlows(
+                symbolFlowLimit,
+                scope,
+                includeDailyCumulative,
+                dailyCumulativeDays,
+                dailyCumulativeDayOffset,
+                AdminMarketFlowWindow.current(simulationClockService.currentSnapshot())
+        );
+    }
+
+    AdminSymbolFlowListResponse getAdminSymbolFlows(
+            int symbolFlowLimit,
+            AdminFundFlowScope scope,
+            boolean includeDailyCumulative,
+            int dailyCumulativeDays,
+            int dailyCumulativeDayOffset,
+            AdminMarketFlowWindow currentWindow
+    ) {
         int normalizedSymbolFlowLimit = Math.clamp(symbolFlowLimit, 0, 500);
         int normalizedDailyCumulativeDays = Math.clamp(dailyCumulativeDays, 1, 14);
         int normalizedDailyCumulativeDayOffset = Math.clamp(dailyCumulativeDayOffset, 0, 3650);
-        List<AdminSymbolFlowResponse> symbolFlows = loadAdminSymbolFlows(
+        AdminFundFlowScope normalizedScope = normalizeScope(scope);
+        AdminMarketFlowPriceSource currentPriceSource =
+                priceSourceResolver.resolveCurrent(currentWindow);
+        List<AdminSymbolFlowResponse> symbolFlows = loadCurrentSymbolFlows(
                 normalizedSymbolFlowLimit,
-                symbolFlowExecutionWindow(normalizeScope(scope))
+                normalizedScope,
+                currentWindow,
+                currentPriceSource
         );
         long totalCount = normalizedSymbolFlowLimit > 0
                 ? countSymbols()
@@ -118,10 +145,21 @@ public class AdminSymbolFlowQueryService {
                 ? loadDailyCumulativeSymbolFlows(
                         normalizedSymbolFlowLimit,
                         normalizedDailyCumulativeDays,
-                        normalizedDailyCumulativeDayOffset
+                        normalizedDailyCumulativeDayOffset,
+                        currentWindow,
+                        currentPriceSource
                 )
                 : List.of();
-        return new AdminSymbolFlowListResponse(totalCount, symbolFlows, dailyCumulativeFlows);
+        return new AdminSymbolFlowListResponse(
+                currentWindow.simulationTradeDate(),
+                currentWindow.rangeStart(),
+                currentWindow.rangeEnd(),
+                currentPriceSource.status(),
+                currentPriceSource.sourceUpdatedAt(),
+                totalCount,
+                symbolFlows,
+                dailyCumulativeFlows
+        );
     }
 
     @Transactional(readOnly = true, timeout = 10)
@@ -129,39 +167,57 @@ public class AdminSymbolFlowQueryService {
         return stockOrderBookInstrumentRepository.count();
     }
 
-    private List<AdminSymbolFlowResponse> loadAdminSymbolFlows(int limit, SymbolFlowExecutionWindow executionWindow) {
-        return loadAdminSymbolFlows(limit, executionWindow, null);
-    }
-
-    private List<AdminSymbolFlowResponse> loadAdminSymbolFlows(
+    private List<AdminSymbolFlowResponse> loadCurrentSymbolFlows(
             int limit,
-            SymbolFlowExecutionWindow executionWindow,
-            LocalDate priceSnapshotTradeDate
+            AdminFundFlowScope scope,
+            AdminMarketFlowWindow window,
+            AdminMarketFlowPriceSource priceSource
     ) {
-        return loadAdminSymbolFlows(limit, executionWindow, priceSnapshotTradeDate, true);
+        if (scope == AdminFundFlowScope.RECENT_SIMULATION_DAY
+                && priceSource.status() == AdminMarketFlowSourceStatus.CLOSED_SNAPSHOT) {
+            List<AdminSymbolFlowResponse> snapshot = loadDailySnapshotSymbolFlows(
+                    limit,
+                    window.simulationTradeDate()
+            );
+            if (!snapshot.isEmpty()) {
+                return snapshot;
+            }
+        }
+        SymbolFlowExecutionWindow executionWindow = scope == AdminFundFlowScope.ALL
+                ? SymbolFlowExecutionWindow.allTime(window.rangeStart(), window.rangeEnd())
+                : SymbolFlowExecutionWindow.recent(window.rangeStart(), window.rangeEnd());
+        return loadAdminSymbolFlows(limit, executionWindow, priceSource, true);
     }
 
     private List<AdminSymbolFlowResponse> loadAdminSymbolFlows(
             int limit,
             SymbolFlowExecutionWindow executionWindow,
-            LocalDate priceSnapshotTradeDate,
+            AdminMarketFlowPriceSource priceSource
+    ) {
+        return loadAdminSymbolFlows(limit, executionWindow, priceSource, true);
+    }
+
+    private List<AdminSymbolFlowResponse> loadAdminSymbolFlows(
+            int limit,
+            SymbolFlowExecutionWindow executionWindow,
+            AdminMarketFlowPriceSource priceSource,
             boolean fallbackToInitialPrice
     ) {
         if (limit > 0) {
-            return loadLimitedAdminSymbolFlows(limit, executionWindow, priceSnapshotTradeDate, fallbackToInitialPrice);
+            return loadLimitedAdminSymbolFlows(limit, executionWindow, priceSource, fallbackToInitialPrice);
         }
-        return loadAllAdminSymbolFlows(executionWindow, priceSnapshotTradeDate, fallbackToInitialPrice);
+        return loadAllAdminSymbolFlows(executionWindow, priceSource, fallbackToInitialPrice);
     }
 
     private List<AdminSymbolFlowResponse> loadLimitedAdminSymbolFlows(
             int limit,
             SymbolFlowExecutionWindow executionWindow,
-            LocalDate priceSnapshotTradeDate,
+            AdminMarketFlowPriceSource priceSource,
             boolean fallbackToInitialPrice
     ) {
         String sql = """
                 with
-                """ + priceSourceCteSql(priceSnapshotTradeDate)
+                """ + priceSourceCteSql(priceSource)
                 + executionFlowCteSql(executionWindow) + """
                   selected_symbols as (
                        select i.symbol
@@ -213,7 +269,7 @@ public class AdminSymbolFlowQueryService {
                   left join corporate_action_flow c on c.symbol = i.symbol
                 """ + SYMBOL_FLOW_ORDER_BY_SQL + """
                 """;
-        JdbcClient.StatementSpec statement = bindPriceSnapshotTradeDate(jdbcClient.sql(sql), priceSnapshotTradeDate);
+        JdbcClient.StatementSpec statement = bindPriceSource(jdbcClient.sql(sql), priceSource);
         statement = bindExecutionWindow(statement, executionWindow);
         return statement.param(limit)
                 .query((rs, rowNum) -> AdminFlowResponseMapper.toSymbolFlow(rs))
@@ -222,12 +278,12 @@ public class AdminSymbolFlowQueryService {
 
     private List<AdminSymbolFlowResponse> loadAllAdminSymbolFlows(
             SymbolFlowExecutionWindow executionWindow,
-            LocalDate priceSnapshotTradeDate,
+            AdminMarketFlowPriceSource priceSource,
             boolean fallbackToInitialPrice
     ) {
         String sql = """
                 with
-                """ + priceSourceCteSql(priceSnapshotTradeDate)
+                """ + priceSourceCteSql(priceSource)
                 + executionFlowCteSql(executionWindow) + """
                   open_order_flow as (
                        select symbol,
@@ -265,39 +321,80 @@ public class AdminSymbolFlowQueryService {
                   left join corporate_action_flow c on c.symbol = i.symbol
                 """ + SYMBOL_FLOW_ORDER_BY_SQL + """
                 """;
-        JdbcClient.StatementSpec statement = bindPriceSnapshotTradeDate(jdbcClient.sql(sql), priceSnapshotTradeDate);
+        JdbcClient.StatementSpec statement = bindPriceSource(jdbcClient.sql(sql), priceSource);
         return bindExecutionWindow(statement, executionWindow)
                 .query((rs, rowNum) -> AdminFlowResponseMapper.toSymbolFlow(rs))
                 .list();
     }
 
-    private List<AdminSymbolFlowDailyCumulativeResponse> loadDailyCumulativeSymbolFlows(int limit, int days, int dayOffsetStart) {
-        LocalDateTime currentDayStart = simulationClockService.currentMarketDayStart();
-        LocalDateTime currentTime = simulationClockService.currentMarketDateTime();
+    private List<AdminSymbolFlowDailyCumulativeResponse> loadDailyCumulativeSymbolFlows(
+            int limit,
+            int days,
+            int dayOffsetStart,
+            AdminMarketFlowWindow currentWindow,
+            AdminMarketFlowPriceSource currentPriceSource
+    ) {
         long totalCount = limit > 0 ? countSymbols() : -1L;
         return IntStream.range(dayOffsetStart, dayOffsetStart + days)
                 .mapToObj(dayOffset -> {
-                    LocalDateTime rangeStart = currentDayStart.minusDays(dayOffset);
-                    LocalDateTime rangeEnd = dayOffset == 0 ? currentTime : rangeStart.plusDays(1);
-                    LocalDate simulationTradeDate = rangeStart.toLocalDate();
-                    List<AdminSymbolFlowResponse> symbolFlows = loadDailySnapshotSymbolFlows(limit, simulationTradeDate);
-                    if (symbolFlows.isEmpty()) {
-                        symbolFlows = loadAdminSymbolFlows(
-                                limit,
-                                SymbolFlowExecutionWindow.recent(rangeStart, rangeEnd),
-                                simulationTradeDate,
-                                false
-                        );
-                    }
+                    AdminMarketFlowWindow dailyWindow = dayOffset == 0
+                            ? currentWindow
+                            : AdminMarketFlowWindow.historical(
+                                    currentWindow.simulationTradeDate().minusDays(dayOffset)
+                            );
+                    DailySymbolFlow dailyFlow = loadDailySymbolFlow(
+                            limit,
+                            dailyWindow,
+                            dayOffset == 0 ? currentPriceSource : null
+                    );
                     return new AdminSymbolFlowDailyCumulativeResponse(
-                            simulationTradeDate,
-                            rangeStart,
-                            rangeEnd,
-                            totalCount >= 0 ? totalCount : symbolFlows.size(),
-                            symbolFlows
+                            dailyWindow.simulationTradeDate(),
+                            dailyWindow.rangeStart(),
+                            dailyWindow.rangeEnd(),
+                            dailyFlow.sourceStatus(),
+                            dailyFlow.sourceUpdatedAt(),
+                            totalCount >= 0 ? totalCount : dailyFlow.symbolFlows().size(),
+                            dailyFlow.symbolFlows()
                     );
                 })
                 .toList();
+    }
+
+    private DailySymbolFlow loadDailySymbolFlow(
+            int limit,
+            AdminMarketFlowWindow window,
+            AdminMarketFlowPriceSource currentPriceSource
+    ) {
+        List<AdminSymbolFlowResponse> snapshot = loadDailySnapshotSymbolFlows(
+                limit,
+                window.simulationTradeDate()
+        );
+        if (!snapshot.isEmpty()) {
+            LocalDateTime sourceUpdatedAt = currentPriceSource != null
+                    && currentPriceSource.status() == AdminMarketFlowSourceStatus.CLOSED_SNAPSHOT
+                    ? currentPriceSource.sourceUpdatedAt()
+                    : null;
+            return new DailySymbolFlow(
+                    AdminMarketFlowSourceStatus.CLOSED_SNAPSHOT,
+                    sourceUpdatedAt,
+                    snapshot
+            );
+        }
+
+        AdminMarketFlowPriceSource fallbackSource = currentPriceSource == null
+                ? AdminMarketFlowPriceSource.historical(window.simulationTradeDate())
+                : currentPriceSource;
+        List<AdminSymbolFlowResponse> ledger = loadAdminSymbolFlows(
+                limit,
+                SymbolFlowExecutionWindow.recent(window.rangeStart(), window.rangeEnd()),
+                fallbackSource,
+                currentPriceSource != null
+        );
+        return new DailySymbolFlow(
+                fallbackSource.status(),
+                fallbackSource.sourceUpdatedAt(),
+                ledger
+        );
     }
 
     private List<AdminSymbolFlowResponse> loadDailySnapshotSymbolFlows(int limit, LocalDate simulationTradeDate) {
@@ -316,8 +413,10 @@ public class AdminSymbolFlowQueryService {
                                  and close_run.status = 'COMPLETED'
                                 join stock_post_close_cycle close_cycle
                                   on close_cycle.close_run_id = close_run.id
+                                 and close_cycle.business_date = snapshot.simulation_trade_date
                                  and close_cycle.scope_type = 'FULL_MARKET'
                                  and close_cycle.scope_key = 'ALL'
+                                 and close_cycle.cycle_kind = 'TRADING'
                                  and close_cycle.phase in (
                                      'REPORTS_AGGREGATED', 'PREOPEN_SECURITY_TRANSFORMS_APPLIED',
                                      'MARKET_DATA_PREPARED', 'AUTO_MARKET_PREPARED',
@@ -364,18 +463,35 @@ public class AdminSymbolFlowQueryService {
                 .list();
     }
 
-    private String priceSourceCteSql(LocalDate priceSnapshotTradeDate) {
-        if (priceSnapshotTradeDate == null) {
-            return """
-                  price_source as (
-                       select symbol,
-                              current_price,
-                              previous_close
-                         from stock_price
-                  ),
-            """;
-        }
-        return """
+    private String priceSourceCteSql(AdminMarketFlowPriceSource priceSource) {
+        return switch (priceSource.status()) {
+            case LIVE_CURRENT_PRICE -> """
+                    price_source as (
+                         select symbol,
+                                current_price,
+                                previous_close
+                           from stock_price
+                    ),
+                    """;
+            case POST_CLOSE_FROZEN -> """
+                    price_source as (
+                         select symbol,
+                                close_price as current_price,
+                                previous_close
+                           from stock_close_price_snapshot
+                          where close_cycle_id = ?
+                    ),
+                    """;
+            case CLOSED_SNAPSHOT -> """
+                    price_source as (
+                         select symbol,
+                                close_price as current_price,
+                                previous_close
+                           from stock_order_book_daily_snapshot
+                          where close_run_id = ?
+                    ),
+                    """;
+            case HISTORICAL_LEDGER_FALLBACK -> """
                   latest_daily_snapshot as (
                        select d.symbol,
                               d.close_price,
@@ -391,8 +507,10 @@ public class AdminSymbolFlowQueryService {
                                  and close_run.status = 'COMPLETED'
                                 join stock_post_close_cycle close_cycle
                                   on close_cycle.close_run_id = close_run.id
+                                 and close_cycle.business_date = snapshot.simulation_trade_date
                                  and close_cycle.scope_type = 'FULL_MARKET'
                                  and close_cycle.scope_key = 'ALL'
+                                 and close_cycle.cycle_kind = 'TRADING'
                                  and close_cycle.phase in (
                                      'REPORTS_AGGREGATED', 'PREOPEN_SECURITY_TRANSFORMS_APPLIED',
                                      'MARKET_DATA_PREPARED', 'AUTO_MARKET_PREPARED',
@@ -409,7 +527,8 @@ public class AdminSymbolFlowQueryService {
                          from stock_order_book_instrument i
                          left join latest_daily_snapshot d on d.symbol = i.symbol
                   ),
-            """;
+                    """;
+        };
     }
 
     private String symbolFlowSelectColumns(boolean fallbackToInitialPrice) {
@@ -422,14 +541,18 @@ public class AdminSymbolFlowQueryService {
         return SYMBOL_FLOW_SELECT_COLUMNS.formatted(currentPriceExpression, previousCloseExpression);
     }
 
-    private JdbcClient.StatementSpec bindPriceSnapshotTradeDate(
+    private JdbcClient.StatementSpec bindPriceSource(
             JdbcClient.StatementSpec statement,
-            LocalDate priceSnapshotTradeDate
+            AdminMarketFlowPriceSource priceSource
     ) {
-        if (priceSnapshotTradeDate == null) {
-            return statement;
-        }
-        return statement.param(priceSnapshotTradeDate);
+        return switch (priceSource.status()) {
+            case LIVE_CURRENT_PRICE -> statement;
+            case POST_CLOSE_FROZEN -> statement.param(priceSource.closeCycleId());
+            case CLOSED_SNAPSHOT -> statement.param(priceSource.closeRunId());
+            case HISTORICAL_LEDGER_FALLBACK -> statement.param(
+                    priceSource.simulationTradeDate()
+            );
+        };
     }
 
     private JdbcClient.StatementSpec bindExecutionWindow(
@@ -445,19 +568,6 @@ public class AdminSymbolFlowQueryService {
         return statement
                 .param(executionWindow.rangeStart())
                 .param(executionWindow.rangeEnd());
-    }
-
-    private SymbolFlowExecutionWindow symbolFlowExecutionWindow(AdminFundFlowScope scope) {
-        if (scope == AdminFundFlowScope.ALL) {
-            return SymbolFlowExecutionWindow.allTime(
-                    simulationClockService.currentMarketDayStart(),
-                    simulationClockService.currentMarketDateTime()
-            );
-        }
-        return SymbolFlowExecutionWindow.recent(
-                simulationClockService.currentMarketDayStart(),
-                simulationClockService.currentMarketDateTime()
-        );
     }
 
     private AdminFundFlowScope normalizeScope(AdminFundFlowScope scope) {
@@ -508,8 +618,10 @@ public class AdminSymbolFlowQueryService {
                                  and close_run.status = 'COMPLETED'
                                 join stock_post_close_cycle close_cycle
                                   on close_cycle.close_run_id = close_run.id
+                                 and close_cycle.business_date = candidate.simulation_trade_date
                                  and close_cycle.scope_type = 'FULL_MARKET'
                                  and close_cycle.scope_key = 'ALL'
+                                 and close_cycle.cycle_kind = 'TRADING'
                                  and close_cycle.phase in (
                                      'REPORTS_AGGREGATED', 'PREOPEN_SECURITY_TRANSFORMS_APPLIED',
                                      'MARKET_DATA_PREPARED', 'AUTO_MARKET_PREPARED',
@@ -571,5 +683,12 @@ public class AdminSymbolFlowQueryService {
         private static SymbolFlowExecutionWindow recent(LocalDateTime rangeStart, LocalDateTime rangeEnd) {
             return new SymbolFlowExecutionWindow(false, rangeStart, rangeEnd);
         }
+    }
+
+    private record DailySymbolFlow(
+            AdminMarketFlowSourceStatus sourceStatus,
+            LocalDateTime sourceUpdatedAt,
+            List<AdminSymbolFlowResponse> symbolFlows
+    ) {
     }
 }

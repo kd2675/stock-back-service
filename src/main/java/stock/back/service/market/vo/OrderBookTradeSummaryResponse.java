@@ -11,11 +11,6 @@ public record OrderBookTradeSummaryResponse(
         BigDecimal vwap,
         BigDecimal highPrice,
         BigDecimal lowPrice,
-        long buyVolume,
-        long sellVolume,
-        BigDecimal buyTurnover,
-        BigDecimal sellTurnover,
-        BigDecimal executionStrength,
         BigDecimal lastPrice,
         LocalDateTime lastExecutedAt
 ) {

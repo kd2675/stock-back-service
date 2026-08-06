@@ -8,22 +8,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import stock.back.service.common.exception.StockException;
-import stock.back.service.database.entity.OrderSide;
 import stock.back.service.database.repository.StockOrderBookInstrumentRepository;
 import stock.back.service.database.repository.StockOrderRepository;
 
 import java.math.BigDecimal;
-import java.sql.ResultSet;
-import java.sql.Timestamp;
-import java.time.LocalDateTime;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -52,25 +44,27 @@ class OrderBookQueryServiceTest {
     }
 
     @Test
-    void getRecentOrderBookExecutions_returnsPriceChangeAgainstPreviousExecution() {
+    void getRecentOrderBookExecutions_pairedAccountRows_returnsOneMarketTradePerPair() {
+        JdbcTemplate realJdbcTemplate = createJdbcTemplate(
+                "recent_order_book_execution_test"
+        );
+        OrderBookQueryService realService = new OrderBookQueryService(
+                realJdbcTemplate,
+                stockOrderBookInstrumentRepository,
+                stockOrderRepository,
+                simulationClockService
+        );
         when(stockOrderBookInstrumentRepository.existsBySymbolAndEnabledTrue("ZQ001")).thenReturn(true);
-        when(jdbcTemplate.query(
-                any(String.class),
-                org.mockito.ArgumentMatchers.<org.springframework.jdbc.core.RowMapper<Object>>any(),
-                eq("ZQ001")
-        )).thenAnswer(invocation -> {
-            @SuppressWarnings("unchecked")
-            org.springframework.jdbc.core.RowMapper<Object> rowMapper = invocation.getArgument(1);
-            return List.of(
-                    row(rowMapper, 1L, "ZQ001", "BUY", 10L, "72000.00", "720000.00", 0),
-                    row(rowMapper, 2L, "ZQ001", "SELL", 5L, "71000.00", "355000.00", 1)
-            );
-        });
+        insertExecution(realJdbcTemplate, 1L, "ZQ001", "BUY", 5L, "71000.00", "355000.00", 1);
+        insertExecution(realJdbcTemplate, 2L, "ZQ001", "SELL", 5L, "71000.00", "355000.00", 1);
+        insertExecution(realJdbcTemplate, 3L, "ZQ001", "BUY", 10L, "72000.00", "720000.00", 2);
+        insertExecution(realJdbcTemplate, 4L, "ZQ001", "SELL", 10L, "72000.00", "720000.00", 2);
 
-        var executions = service.getRecentOrderBookExecutions(" zq001 ");
+        var executions = realService.getRecentOrderBookExecutions(" zq001 ");
 
         assertThat(executions).hasSize(2);
-        assertThat(executions.get(0).side()).isEqualTo(OrderSide.BUY);
+        assertThat(executions.get(0).id()).isEqualTo(3L);
+        assertThat(executions.get(0).quantity()).isEqualTo(10L);
         assertThat(executions.get(0).priceChange()).isEqualByComparingTo(new BigDecimal("1000.00"));
         assertThat(executions.get(1).priceChange()).isEqualByComparingTo(BigDecimal.ZERO);
         verify(stockOrderBookInstrumentRepository).existsBySymbolAndEnabledTrue("ZQ001");
@@ -78,7 +72,9 @@ class OrderBookQueryServiceTest {
 
     @Test
     void getOrderBookTradeSummary_readsAggregateWithJdbcClient() {
-        JdbcTemplate realJdbcTemplate = createJdbcTemplate();
+        JdbcTemplate realJdbcTemplate = createJdbcTemplate(
+                "order_book_trade_summary_test"
+        );
         OrderBookQueryService realService = new OrderBookQueryService(
                 realJdbcTemplate,
                 stockOrderBookInstrumentRepository,
@@ -100,9 +96,6 @@ class OrderBookQueryServiceTest {
         assertThat(summary.vwap()).isEqualByComparingTo(new BigDecimal("70000.0000"));
         assertThat(summary.highPrice()).isEqualByComparingTo(new BigDecimal("70000.00"));
         assertThat(summary.lowPrice()).isEqualByComparingTo(new BigDecimal("70000.00"));
-        assertThat(summary.buyVolume()).isEqualTo(2L);
-        assertThat(summary.sellVolume()).isEqualTo(2L);
-        assertThat(summary.executionStrength()).isEqualByComparingTo(new BigDecimal("100.00"));
         assertThat(summary.lastPrice()).isEqualByComparingTo(new BigDecimal("70000.00"));
         assertThat(summary.lastExecutedAt()).isEqualTo(SimulationDayClock.currentDayStart().plusMinutes(12));
     }
@@ -114,30 +107,10 @@ class OrderBookQueryServiceTest {
                 .hasMessageContaining("Symbol is required");
     }
 
-    private Object row(
-            org.springframework.jdbc.core.RowMapper<Object> rowMapper,
-            Long id,
-            String symbol,
-            String side,
-            long quantity,
-            String price,
-            String grossAmount,
-            int rowNum
-    ) throws Exception {
-        ResultSet resultSet = mock(ResultSet.class);
-        when(resultSet.getLong("id")).thenReturn(id);
-        when(resultSet.getString("symbol")).thenReturn(symbol);
-        when(resultSet.getString("side")).thenReturn(side);
-        when(resultSet.getLong("quantity")).thenReturn(quantity);
-        when(resultSet.getBigDecimal("price")).thenReturn(new BigDecimal(price));
-        when(resultSet.getBigDecimal("gross_amount")).thenReturn(new BigDecimal(grossAmount));
-        when(resultSet.getTimestamp("executed_at")).thenReturn(Timestamp.valueOf(SimulationDayClock.currentDayStart().plusMinutes(30 - rowNum)));
-        return rowMapper.mapRow(resultSet, rowNum);
-    }
-
-    private JdbcTemplate createJdbcTemplate() {
+    private JdbcTemplate createJdbcTemplate(String databaseName) {
         JdbcTemplate jdbcTemplate = new JdbcTemplate(new DriverManagerDataSource(
-                "jdbc:h2:mem:order_book_query_service_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=false",
+                "jdbc:h2:mem:" + databaseName
+                        + ";MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=false",
                 "sa",
                 ""
         ));

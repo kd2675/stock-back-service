@@ -30,6 +30,7 @@
 - `GET /api/stock/v1/markets/auto-market/participants/symbol-configs?lifecycleScope=CURRENT|WITHDRAWN` (`ADMIN`, 저장된 종목별 전략)
 - `GET /api/stock/v1/markets/admin/investor-flow-summary` (`ADMIN`, 현재 계좌 역할 기준 거래일 비동기 요약)
 - `GET /api/stock/v1/markets/admin/investor-flow-history` (`ADMIN`, 오늘은 비동기 요약, 과거 거래일은 권위 있는 full-market cycle의 역할 동결 스냅샷과 집계 상태를 반환)
+- `GET /api/stock/v1/markets/admin/market-index` (`ADMIN`, 활성 1/100 계약의 MATURE 종목 전체 장 지수. 장중 현재가, 장마감 고정가, 완료 일별 스냅샷 순으로 같은 거래일 값을 반환)
 - `GET /api/stock/v1/markets/institution-portfolios` (`ADMIN`, 축소시장용 기관 계정·목표 비중·최근 LIVE 결정·주문 감사)
 - `GET /api/stock/v1/markets/institution-portfolios/recommendations` (`ADMIN`, 활성·개장 대기 종목 수에 따른 권장 기관 개수·유통 시가총액 비중·운용 유형별 생성 프리셋·AUM과 위험 수치·선택 가능한 종목)
 - `POST /api/stock/v1/markets/institution-portfolios` (`ADMIN`, 실행 중에도 운용 유형과 선택 종목 기준 AUM으로 기관 1개를 생성하고 다음 개장부터 LIVE 운용 시작)

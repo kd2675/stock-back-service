@@ -8,6 +8,8 @@ public record AdminSymbolFlowDailyCumulativeResponse(
         LocalDate simulationTradeDate,
         LocalDateTime rangeStart,
         LocalDateTime rangeEnd,
+        AdminMarketFlowSourceStatus sourceStatus,
+        LocalDateTime sourceUpdatedAt,
         long totalCount,
         List<AdminSymbolFlowResponse> symbolFlows
 ) {

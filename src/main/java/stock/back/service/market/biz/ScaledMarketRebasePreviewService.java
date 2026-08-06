@@ -151,7 +151,7 @@ public class ScaledMarketRebasePreviewService {
         List<BaselineRow> rows = jdbcClient.sql(
                         """
                         select symbol, issued_shares, tradable_shares,
-                               close_price, buy_quantity, turnover_amount,
+                               close_price, execution_quantity, turnover_amount,
                                holder_count, holding_quantity
                           from stock_order_book_daily_snapshot
                          where close_run_id = :closeRunId
@@ -166,7 +166,7 @@ public class ScaledMarketRebasePreviewService {
                         rs.getLong("issued_shares"),
                         rs.getLong("tradable_shares"),
                         rs.getBigDecimal("close_price"),
-                        rs.getLong("buy_quantity"),
+                        rs.getLong("execution_quantity"),
                         rs.getBigDecimal("turnover_amount"),
                         rs.getLong("holder_count"),
                         rs.getLong("holding_quantity")

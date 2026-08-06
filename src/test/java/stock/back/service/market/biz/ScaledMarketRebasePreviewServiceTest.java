@@ -339,14 +339,14 @@ class ScaledMarketRebasePreviewServiceTest {
                     issued_shares, tradable_shares,
                     initial_price, tick_size, price_limit_rate,
                     close_price, previous_close, turnover_amount,
-                    buy_quantity, holder_count, holding_quantity, created_at
+                    execution_quantity, buy_quantity, holder_count, holding_quantity, created_at
                 ) values (
                     ?, 'TEST001', ?, ?, 'TEST001', 'KOSPI', true,
                     true, 'CLOSED',
                     100, 80,
                     100.00, 1.00, 30.00,
                     100.00, 100.00, 1000.00,
-                    10, 1, 100, ?
+                    10, 10, 1, 100, ?
                 )
                 """,
                 CLOSE_RUN_ID,

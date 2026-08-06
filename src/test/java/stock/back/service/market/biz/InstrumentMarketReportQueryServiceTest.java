@@ -162,6 +162,7 @@ class InstrumentMarketReportQueryServiceTest {
                     price_time timestamp,
                     price_provider varchar(40),
                     execution_count bigint not null,
+                    execution_quantity bigint not null,
                     buy_quantity bigint not null,
                     turnover_amount decimal(19, 2) not null,
                     open_price decimal(19, 2) not null,
@@ -257,11 +258,11 @@ class InstrumentMarketReportQueryServiceTest {
                 insert into stock_order_book_daily_snapshot(
                     id, close_run_id, symbol, simulation_trade_date, name, market, initial_price,
                     close_price, previous_close, issued_shares, tradable_shares, price_limit_rate,
-                    price_time, price_provider, execution_count, buy_quantity, turnover_amount,
+                    price_time, price_provider, execution_count, execution_quantity, buy_quantity, turnover_amount,
                     open_price, high_price, low_price, last_execution_price, last_executed_at
                 ) values (1, 1, 'DEMO002', ?, '주식2', 'KOSPI', 5000.00,
                     6050.00, 6000.00, 10000000, 8000000, 30.00,
-                    ?, 'internal-order-book', 2, 4000, 24050000.00,
+                    ?, 'internal-order-book', 2, 4000, 4000, 24050000.00,
                     6000.00, 6050.00, 6000.00, 6050.00, ?)
                 """, DAY_START.toLocalDate(), DAY_START.plusHours(10), DAY_START.plusHours(10));
         jdbcTemplate.update("""
@@ -276,11 +277,11 @@ class InstrumentMarketReportQueryServiceTest {
                 insert into stock_order_book_daily_snapshot(
                     id, close_run_id, symbol, simulation_trade_date, name, market, initial_price,
                     close_price, previous_close, issued_shares, tradable_shares, price_limit_rate,
-                    price_time, price_provider, execution_count, buy_quantity, turnover_amount,
+                    price_time, price_provider, execution_count, execution_quantity, buy_quantity, turnover_amount,
                     open_price, high_price, low_price, last_execution_price, last_executed_at
                 ) values (3, 3, 'DEMO002', ?, '주식2', 'KOSPI', 5000.00,
                     9999.00, 6050.00, 10000000, 8000000, 30.00,
-                    ?, 'internal-order-book', 99, 99000, 989901000.00,
+                    ?, 'internal-order-book', 99, 99000, 99000, 989901000.00,
                     9999.00, 9999.00, 9999.00, 9999.00, ?)
                 """, NOW.toLocalDate(), NOW.minusMinutes(30), NOW.minusMinutes(30));
         jdbcTemplate.update("""
@@ -291,11 +292,11 @@ class InstrumentMarketReportQueryServiceTest {
                 insert into stock_order_book_daily_snapshot(
                     id, close_run_id, symbol, simulation_trade_date, name, market, initial_price,
                     close_price, previous_close, issued_shares, tradable_shares, price_limit_rate,
-                    price_time, price_provider, execution_count, buy_quantity, turnover_amount,
+                    price_time, price_provider, execution_count, execution_quantity, buy_quantity, turnover_amount,
                     open_price, high_price, low_price, last_execution_price, last_executed_at
                 ) values (2, 2, 'DEMO002', ?, '주식2', 'KOSPI', 5000.00,
                     6200.00, 6050.00, 10000000, 8000000, 30.00,
-                    ?, 'internal-order-book', 1, 9000, 54900000.00,
+                    ?, 'internal-order-book', 1, 9000, 9000, 54900000.00,
                     6100.00, 6100.00, 6100.00, 6100.00, ?)
                 """, NOW.toLocalDate(), NOW, NOW);
     }

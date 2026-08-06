@@ -166,6 +166,10 @@ class MarketServiceTest {
         lenient().when(stockOrderBookInstrumentRepository.findByIdForUpdate(anyString()))
                 .thenAnswer(invocation -> stockOrderBookInstrumentRepository.findById(invocation.getArgument(0)));
         SimulationClockService simulationClockService = mock(SimulationClockService.class);
+        AdminMarketFlowPriceSourceResolver priceSourceResolver =
+                mock(AdminMarketFlowPriceSourceResolver.class);
+        lenient().when(priceSourceResolver.resolveCurrent(any()))
+                .thenAnswer(invocation -> AdminMarketFlowPriceSource.live(invocation.getArgument(0)));
         MarketLedgerFreezeGuard marketLedgerFreezeGuard = mock(MarketLedgerFreezeGuard.class);
         lenient().when(simulationClockService.currentMarketDayStart()).thenReturn(SimulationDayClock.currentDayStart());
         lenient().when(simulationClockService.currentMarketDateTime()).thenAnswer(invocation -> LocalDateTime.now());
@@ -272,7 +276,12 @@ class MarketServiceTest {
                 ),
                 new AdminFlowQueryService(
                         jdbcTemplate,
-                        new AdminSymbolFlowQueryService(jdbcTemplate, stockOrderBookInstrumentRepository, simulationClockService),
+                        new AdminSymbolFlowQueryService(
+                                jdbcTemplate,
+                                stockOrderBookInstrumentRepository,
+                                simulationClockService,
+                                priceSourceResolver
+                        ),
                         simulationClockService
                 ),
                 new AutoParticipantOverviewQueryService(

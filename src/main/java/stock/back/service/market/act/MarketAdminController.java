@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import stock.back.service.market.biz.AdminFlowQueryService;
+import stock.back.service.market.biz.AdminMarketIndexQueryService;
 import stock.back.service.market.biz.ScaledMarketContractScheduleService;
 import stock.back.service.market.biz.ScaledMarketContractQueryService;
 import stock.back.service.market.biz.ScaledMarketLiquidityDistributionPlanService;
@@ -27,6 +28,7 @@ import stock.back.service.market.vo.AdminFundFlowBreakdownResponse;
 import stock.back.service.market.vo.AdminFundFlowScope;
 import stock.back.service.market.vo.AdminInvestorFlowHistoryResponse;
 import stock.back.service.market.vo.AdminInvestorFlowSummaryResponse;
+import stock.back.service.market.vo.AdminMarketIndexResponse;
 import stock.back.service.market.vo.AdminParticipantScope;
 import stock.back.service.market.vo.AdminSymbolFlowListResponse;
 import stock.back.service.market.vo.AdminTotalAssetHistoryPageResponse;
@@ -60,6 +62,7 @@ import web.common.core.response.base.dto.ResponseDataDTO;
 public class MarketAdminController {
 
     private final AdminFlowQueryService adminFlowQueryService;
+    private final AdminMarketIndexQueryService adminMarketIndexQueryService;
     private final ScaledMarketContractQueryService scaledMarketContractQueryService;
     private final ScaledMarketContractScheduleService
             scaledMarketContractScheduleService;
@@ -383,6 +386,15 @@ public class MarketAdminController {
                 fundFlowScope,
                 symbolFlowScope
         ));
+    }
+
+    @GetMapping("/admin/market-index")
+    public ResponseDataDTO<AdminMarketIndexResponse> getAdminMarketIndex(
+            @RequestParam(defaultValue = "7") int historyDays
+    ) {
+        return ResponseDataDTO.of(
+                adminMarketIndexQueryService.getMarketIndex(historyDays)
+        );
     }
 
     @GetMapping("/admin/fund-flow-breakdown")

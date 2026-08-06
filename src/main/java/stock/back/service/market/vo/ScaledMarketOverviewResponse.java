@@ -8,6 +8,7 @@ import java.util.List;
 public record ScaledMarketOverviewResponse(
         LocalDate activeBusinessDate,
         ObservedMarket observedMarket,
+        MarketIndex marketIndex,
         Contract activeContract,
         List<Contract> draftContracts,
         List<Contract> scheduledContracts
@@ -32,9 +33,32 @@ public record ScaledMarketOverviewResponse(
             long issuedShares,
             long tradableShares,
             BigDecimal closePrice,
+            BigDecimal previousClose,
             BigDecimal marketCapitalization,
+            BigDecimal previousMarketCapitalization,
             long dailyVolume,
             BigDecimal dailyTurnover
+    ) {
+    }
+
+    public record MarketIndex(
+            String name,
+            String calculationMethod,
+            long contractVersion,
+            String referenceMarket,
+            LocalDate referenceDate,
+            LocalDate businessDate,
+            int constituentCount,
+            int expectedConstituentCount,
+            boolean complete,
+            BigDecimal baseValue,
+            BigDecimal previousCloseValue,
+            BigDecimal currentValue,
+            BigDecimal changeValue,
+            BigDecimal changeRate,
+            BigDecimal referenceMarketCapitalization,
+            BigDecimal previousCloseMarketCapitalization,
+            BigDecimal currentMarketCapitalization
     ) {
     }
 

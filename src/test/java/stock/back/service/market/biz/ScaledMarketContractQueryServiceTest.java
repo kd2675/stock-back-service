@@ -62,6 +62,17 @@ class ScaledMarketContractQueryServiceTest {
         assertThat(result.observedMarket().dailyVolume()).isEqualTo(30L);
         assertThat(result.observedMarket().dailyTurnover())
                 .isEqualByComparingTo("3200.00");
+        assertThat(result.marketIndex()).satisfies(index -> {
+            assertThat(index.name()).isEqualTo("ZEROQ 전체 장 지수");
+            assertThat(index.constituentCount()).isEqualTo(2);
+            assertThat(index.expectedConstituentCount()).isEqualTo(2);
+            assertThat(index.complete()).isTrue();
+            assertThat(index.baseValue()).isEqualByComparingTo("1000.0000");
+            assertThat(index.previousCloseValue()).isEqualByComparingTo("1000.0000");
+            assertThat(index.currentValue()).isEqualByComparingTo("1090.0000");
+            assertThat(index.changeValue()).isEqualByComparingTo("90.0000");
+            assertThat(index.changeRate()).isEqualByComparingTo("0.09000000");
+        });
         assertThat(result.activeContract().targetIssuedShares()).isEqualTo(1_000L);
         assertThat(result.activeContract().targetDailyVolume()).isEqualTo(100L);
         assertThat(result.activeContract().population().engineParticipantCount())
@@ -200,12 +211,12 @@ class ScaledMarketContractQueryServiceTest {
                     issued_shares, tradable_shares,
                     initial_price, tick_size, price_limit_rate,
                     close_price, previous_close, turnover_amount,
-                    buy_quantity, created_at
+                    execution_quantity, buy_quantity, created_at
                 ) values (
                     ?, ?, ?, ?, ?, 'KOSPI', true,
                     true, 'CLOSED', ?, ?,
                     100.00, 1.00, 30.00,
-                    ?, 100.00, ?, ?, ?
+                    ?, 100.00, ?, ?, ?, ?
                 )
                 """,
                 closeRunId,
@@ -217,6 +228,7 @@ class ScaledMarketContractQueryServiceTest {
                 tradableShares,
                 new BigDecimal(closePrice),
                 new BigDecimal(turnover),
+                dailyVolume,
                 dailyVolume,
                 COMPLETED_AT
         );

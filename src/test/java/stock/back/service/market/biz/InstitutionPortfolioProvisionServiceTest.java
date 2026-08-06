@@ -642,6 +642,91 @@ class InstitutionPortfolioProvisionServiceTest {
     }
 
     @Test
+    void getRecommendation_activeProgram_reportsCurrentAndProjectedInstitutionalOwnership() {
+        long portfolioId = createDefaultPortfolio();
+        long accountId = jdbcTemplate.queryForObject(
+                "select account_id from stock_institution_portfolio where id = ?",
+                Long.class,
+                portfolioId
+        );
+        jdbcTemplate.update(
+                """
+                insert into stock_holding(
+                    account_id, symbol, quantity, reserved_quantity,
+                    average_price, updated_at
+                ) values (?, 'DEMO001', 100000, 0, 100.00, ?)
+                """,
+                accountId,
+                NOW
+        );
+        jdbcTemplate.update(
+                """
+                insert into stock_institution_execution_program(
+                    portfolio_id, symbol, policy_version, program_generation,
+                    side, status, arrival_price, target_quantity,
+                    remaining_quantity, committed_quantity, target_amount,
+                    residual_target_amount, cumulative_filled_quantity,
+                    cumulative_filled_amount, started_trade_date,
+                    target_completion_date, urgency_rate,
+                    effective_participation_rate, intraday_market_volume,
+                    pov_headroom_quantity, scheduled_daily_quantity,
+                    schedule_headroom_quantity, schedule_trade_date,
+                    consecutive_passive_expiry_count, version,
+                    created_at, updated_at
+                ) values (
+                    ?, 'DEMO001', 1, 1,
+                    'SELL', 'ACTIVE', 100.00, 20000,
+                    20000, 0, 2000000.00,
+                    0.00, 0, 0.00, ?,
+                    ?, 0.100000,
+                    0.010000, 0,
+                    0, 20000,
+                    20000, ?,
+                    0, 0,
+                    ?, ?
+                )
+                """,
+                portfolioId,
+                BUSINESS_DATE,
+                BUSINESS_DATE.plusDays(5),
+                BUSINESS_DATE,
+                NOW,
+                NOW
+        );
+
+        var recommendation = recommendationService.getRecommendation();
+        var demo001 = recommendation.symbols().stream()
+                .filter(symbol -> "DEMO001".equals(symbol.symbol()))
+                .findFirst()
+                .orElseThrow();
+
+        assertThat(List.of(
+                recommendation.totalTradableShares(),
+                recommendation.currentInstitutionalHoldingQuantity(),
+                recommendation.projectedInstitutionalHoldingQuantity(),
+                demo001.currentInstitutionalHoldingQuantity(),
+                demo001.projectedInstitutionalHoldingQuantity()
+        )).containsExactly(
+                3_000_000L,
+                100_000L,
+                80_000L,
+                100_000L,
+                80_000L
+        );
+        assertThat(List.of(
+                recommendation.currentInstitutionalOwnershipRate(),
+                recommendation.projectedInstitutionalOwnershipRate(),
+                demo001.currentInstitutionalOwnershipRate(),
+                demo001.projectedInstitutionalOwnershipRate()
+        )).containsExactly(
+                new BigDecimal("0.03333333"),
+                new BigDecimal("0.02666667"),
+                new BigDecimal("0.10000000"),
+                new BigDecimal("0.08000000")
+        );
+    }
+
+    @Test
     void getRecommendation_activationPendingSymbol_includesCandidateAndReweightsToOne() {
         seedActivationPendingSymbol();
 
