@@ -7846,9 +7846,11 @@ production build, 운영 스키마 readiness, 편집한 셸 스크립트 구문�
 H2 전체 batch 테스트는 통과했다. 운영 MySQL의 같은 집계 SQL은
 `idx_stock_execution_source_symbol_time`을 사용했고 해당 거래일 예상 범위는
 4,160행이었다. Docker daemon이 없어 Testcontainers MySQL 동시성 3개는
-초기화 전에 중단됐으며 운영 DB로 대체 쓰기 테스트하지 않았다. 이 후속 코드는
-현재 실행 중인 기존 batch 프로세스에는 아직 재기동 반영하지 않았고 운영
-원장도 변경하지 않았다.
+초기화 전에 중단됐다. 후속 코드는 2026-08-06 운영 재기동 때 batch
+`b1e9e1a`에 포함해 반영했다. 첫 완료장 2028-01-02는 8종목이 모두 상승했지만
+평균 등락률은 +0.7397%, 범위는 +0.1541%~+2.2318%였다. 이전의 일평균
++4.96%~+8.16% 상승보다 강도는 낮아졌으나 한 거래일만으로 방향 편향 해소를
+확정하지 않고 후속 완료장을 계속 관측한다.
 
 ## 2027-12-31 기관 거래 참여 계약 보정
 
@@ -7889,10 +7891,50 @@ calibration revision만 차단한다. 페이싱은 이미 기관 전략이 만�
 과거 snapshot은 새 수치 0을 실제 미달로 오인하지 않도록
 `institution_participation_observed=false`이고, 새 EOD 집계만 `true`다.
 
-운영 스키마에는 아직 새 컬럼이 없고 실행 중 batch는 구버전이다. 새 back/batch
-readiness는 migration 전 기동을 거부한다. 운영 원장의 새 전역 기관 집계 SQL을
-`EXPLAIN`한 결과 체결 범위 예상 1,350행, 열린 주문 예상 2행이며 기존
-체결 시간·주문 상태·target PK 인덱스를 사용해 hot ledger 인덱스는 추가하지
-않았다. back 전체 835개 테스트, batch 전체 테스트, front lint와 production
-build는 통과했다. Testcontainers MySQL migration 테스트는 로컬에 `docker`
-실행 파일이 없어 초기화 전에 중단됐으며 운영 DB로 대체 쓰기 검증하지 않았다.
+운영 원장의 새 전역 기관 집계 SQL을 `EXPLAIN`한 결과 체결 범위 예상 1,350행,
+열린 주문 예상 2행이며 기존 체결 시간·주문 상태·target PK 인덱스를 사용해
+hot ledger 인덱스는 추가하지 않았다. back 전체 835개 테스트, batch 전체
+테스트, front lint와 production build는 통과했다. Testcontainers MySQL
+migration 테스트는 로컬에 `docker` 실행 파일이 없어 초기화 전에 중단됐다.
+
+### 2026-08-06 운영 적용과 첫 완료장
+
+운영 적용은 batch 정지, 사전 미체결·예약 0 대사, ALTER 적용, 스키마와 CHECK
+제약 검증, back/batch 재기동 순으로 수행했다. 명시된 운영 방침에 따라 별도
+백업은 만들지 않았다. MySQL 8.0.32 `STOCK_SERVICE`에
+`stock_institution_participation_contract_alter.sql`을 적용했고 역할 계획의
+신규 3개 컬럼, calibration snapshot의 신규 14개 컬럼과 두 테이블 CHECK
+제약이 모두 활성화됐다. 과거 snapshot 15행은
+`institution_participation_observed=false`로 유지했다.
+
+운영 재기동 빌드는 back `7879fc0`, batch `b1e9e1a`다. SELL 실행 프로그램이
+build 분모를 재사용하는 문제를 재기동 전에 발견해, SELL은 일일 참여율 분모를
+사용하도록 수정하고 회귀 테스트를 추가했다. 운영 원장의 8종목 모두 용량
+분모 45%, 현재 실행 분모 26%로 분류됨을 확인했다.
+
+강제 체결이나 시계 가속 없이 완료한 2028-01-02 close run 586의 결과는
+다음과 같다.
+
+| 지표 | 운영 완료장 | 계약·판정 |
+| --- | ---: | --- |
+| 시장 거래량 | 1,261,989주 | 목표 3,699,844주의 34.1092% |
+| 시장 거래대금 | 1,574.13억 원 | 하한 2,563.3억 원 미달 |
+| 시장 체결 | 592건 | BUY 한쪽 체결 건수 |
+| 기관 BUY | 172,823주, 13.6945% | 5% 최소 충족 |
+| 기관 SELL | 56,389주, 4.4683% | 5% 최소 미달 |
+| 기관 gross | 229,212주, 18.1628% | 20% 목표의 90.8138% |
+| 기관 계정측 구성 비중 | 9.0814% | `(기관 BUY+SELL)/(시장 BUY+SELL)` |
+
+calibration snapshot과 원시 체결을 독립 합산한 결과는 수량, 거래대금,
+체결 건수와 기관 비율까지 일치했다. `institution_participation_observed=true`,
+BUY 최소 충족, SELL 최소 미달로 기록됐고 blocker는
+`INSTITUTION_SELL_PARTICIPATION_BELOW_MINIMUM` 하나다. gross 목표와 전체
+거래량·거래대금 미달은 실제 전략을 뒤집거나 가짜 체결을 만드는 명령으로
+사용하지 않으므로 별도 관측값으로 남았다.
+
+EOD 뒤 미체결 주문, 주문 잔량, 현금·보유 예약, ACTIVE 자동 intent,
+PENDING·SUBMITTED 기관 intent는 모두 0이다. 종목별 BUY·SELL 체결수량 차이,
+발행주식과 전체 계좌 보유수량 차이, 음수·초과 예약, 기관 프로그램 수량
+불일치도 모두 0이다. 8종목 발행주식 합계는 577,289,815주, 유통주식 합계는
+402,369,898주로 계약과 일치한다. 재기동 이후 Spring Batch 실행 7건은 모두
+`COMPLETED`였고 back·batch의 DB, Redis, liveness, readiness는 모두 `UP`이다.
