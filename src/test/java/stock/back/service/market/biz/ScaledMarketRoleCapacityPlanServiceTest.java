@@ -154,6 +154,15 @@ class ScaledMarketRoleCapacityPlanServiceTest {
         assertThat(plan.targetAutoMarketConfigCount()).isEqualTo(2);
         assertThat(plan.targetInstitutionPortfolioCount()).isEqualTo(4);
         assertThat(plan.targetInstitutionMandateCount()).isEqualTo(8);
+        assertThat(List.of(
+                plan.targetInstitutionGrossParticipationRate(),
+                plan.minimumInstitutionBuyParticipationRate(),
+                plan.minimumInstitutionSellParticipationRate()
+        )).containsExactly(
+                new BigDecimal("0.200000"),
+                new BigDecimal("0.050000"),
+                new BigDecimal("0.050000")
+        );
         assertThat(plan.automaticMarketConfigs())
                 .extracting(capacity ->
                         capacity.symbol()

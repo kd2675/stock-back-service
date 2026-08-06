@@ -1588,17 +1588,18 @@ curl -sS -X POST \
 3. `db/ddl/stock_auto_participant_v4_cutover_alter.sql`
 4. `db/ddl/stock_auto_participant_v4_runtime_failure_alter.sql`
 5. `db/ddl/stock_auto_participant_v4_calibration_snapshot_alter.sql`
-5. `db/ddl/stock_scaled_market_v4_foundation_alter.sql`
-6. `db/ddl/stock_scaled_market_symbol_staging_alter.sql`
-7. `db/ddl/stock_scaled_market_symbol_maturity_alter.sql`
-8. `db/ddl/stock_scaled_market_rebase_plan_alter.sql`
-9. `db/ddl/stock_scaled_market_contract_activation_alter.sql`
-10. `db/ddl/stock_liquidity_provider_adaptive_execution_alter.sql`
-11. `db/ddl/stock_scaled_market_role_capacity_alter.sql`
-12. `db/ddl/stock_scaled_market_role_redistribution_alter.sql`
-13. `db/ddl/stock_underwriter_distribution_checkpoint_alter.sql`
-14. `db/ddl/stock_scaled_market_liquidity_distribution_alter.sql`
-15. `db/maintenance/stock_scaled_market_v4_contract_seed.sql`
+6. `db/ddl/stock_scaled_market_v4_foundation_alter.sql`
+7. `db/ddl/stock_scaled_market_symbol_staging_alter.sql`
+8. `db/ddl/stock_scaled_market_symbol_maturity_alter.sql`
+9. `db/ddl/stock_scaled_market_rebase_plan_alter.sql`
+10. `db/ddl/stock_scaled_market_contract_activation_alter.sql`
+11. `db/ddl/stock_liquidity_provider_adaptive_execution_alter.sql`
+12. `db/ddl/stock_scaled_market_role_capacity_alter.sql`
+13. `db/ddl/stock_institution_participation_contract_alter.sql`
+14. `db/ddl/stock_scaled_market_role_redistribution_alter.sql`
+15. `db/ddl/stock_underwriter_distribution_checkpoint_alter.sql`
+16. `db/ddl/stock_scaled_market_liquidity_distribution_alter.sql`
+17. `db/maintenance/stock_scaled_market_v4_contract_seed.sql`
 
 마지막 파일은 DRAFT 계약만 저장하고 실행 시장을 바꾸지 않는다.
 운영 적용 전에는 다음 순서를 지킨다.
@@ -7848,3 +7849,50 @@ H2 전체 batch 테스트는 통과했다. 운영 MySQL의 같은 집계 SQL은
 초기화 전에 중단됐으며 운영 DB로 대체 쓰기 테스트하지 않았다. 이 후속 코드는
 현재 실행 중인 기존 batch 프로세스에는 아직 재기동 반영하지 않았고 운영
 원장도 변경하지 않았다.
+
+## 2027-12-31 기관 거래 참여 계약 보정
+
+2026-08-06 운영 DB를 읽기 전용으로 다시 대사한 최신 완료장
+2027-12-31의 시장 BUY 한쪽 거래량은 1,222,547주였다. 순수
+`INSTITUTIONAL_INVESTOR` 계정 체결은 BUY 84,600주, SELL 33,213주다.
+따라서 BUY·SELL 비율은 각각 6.9200%·2.7167%, gross 참여율은 9.6367%,
+양쪽 전체 계정 체결을 분모로 한 기관 구성 비중은 4.8183%다.
+
+8개 종목 모두 활성 4개 기관의 참여율 합계는 다음처럼 동일했다.
+
+| 분모 계약 | 합계 | 용도 |
+| --- | ---: | --- |
+| `sum(max(daily, build))` | 45% | 일일 위험예산과 build 용량 상한 |
+| 현재 rebalance 프로그램의 `sum(daily)` | 26% | 실제 프로그램 POV 배분 |
+
+기존 코드는 두 용도 모두 45%를 사용해 비build 기관 프로그램도
+`26% × 20% ÷ 45% = 11.556%`로 축소했다. 보정 뒤에도 일일 위험예산은
+45% 용량분모를 유지하지만, 현재 실행 프로그램은 build/rebalance 상태에 따라
+각각 build/daily 참여율을 합산한다. 활성 scaled-market role plan의 기관
+gross 상한을 DB에서 읽어 현재 26%를 정확히 20% 계약 안에 배분한다.
+
+역할 계약은 다음 세 값을 별도 보존한다.
+
+- 기관 BUY+SELL gross 목표: 시장 BUY 한쪽 거래량의 20%
+- 기관 BUY 최소: 시장 BUY 한쪽 거래량의 5%
+- 기관 SELL 최소: 시장 BUY 한쪽 거래량의 5%
+
+gross 목표의 계정측 구성비 환산 목표는 10%다. gross 목표 미달은 관측값으로
+남기고 인위 체결 사유로 쓰지 않는다. BUY·SELL 최소 중 하나가 미달하면 다음
+calibration revision만 차단한다. 페이싱은 이미 기관 전략이 만든 정상 intent의
+방향을 바꾸거나 반대 주문을 만들지 않는다. 종목 방향 headroom과 실제
+반대호가가 있고 해당 역할의 gross/방향별 참여가 부족할 때만 기존 주문의
+시장성 확률과 보이는 반대호가 깊이 안 수량을 제한적으로 높인다.
+
+장마감 snapshot에는 기관 BUY·SELL 수량, 방향별 비율, gross 비율,
+계정측 구성 비중, 목표 달성률과 세 계약 판정을 고정한다. migration 이전
+과거 snapshot은 새 수치 0을 실제 미달로 오인하지 않도록
+`institution_participation_observed=false`이고, 새 EOD 집계만 `true`다.
+
+운영 스키마에는 아직 새 컬럼이 없고 실행 중 batch는 구버전이다. 새 back/batch
+readiness는 migration 전 기동을 거부한다. 운영 원장의 새 전역 기관 집계 SQL을
+`EXPLAIN`한 결과 체결 범위 예상 1,350행, 열린 주문 예상 2행이며 기존
+체결 시간·주문 상태·target PK 인덱스를 사용해 hot ledger 인덱스는 추가하지
+않았다. back 전체 835개 테스트, batch 전체 테스트, front lint와 production
+build는 통과했다. Testcontainers MySQL migration 테스트는 로컬에 `docker`
+실행 파일이 없어 초기화 전에 중단됐으며 운영 DB로 대체 쓰기 검증하지 않았다.

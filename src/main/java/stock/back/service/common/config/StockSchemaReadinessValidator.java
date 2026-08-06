@@ -162,7 +162,21 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "active_participant_count",
                     "participant_identity_mismatch_count",
                     "target_daily_volume", "observed_daily_volume",
-                    "observed_daily_turnover", "next_revision_allowed",
+                    "observed_daily_turnover",
+                    "target_institution_gross_participation_rate",
+                    "minimum_institution_buy_participation_rate",
+                    "minimum_institution_sell_participation_rate",
+                    "institution_buy_quantity", "institution_sell_quantity",
+                    "institution_buy_participation_rate",
+                    "institution_sell_participation_rate",
+                    "institution_gross_participation_rate",
+                    "institution_account_side_share_rate",
+                    "institution_gross_attainment_rate",
+                    "institution_gross_target_attained",
+                    "institution_buy_minimum_attained",
+                    "institution_sell_minimum_attained",
+                    "institution_participation_observed",
+                    "next_revision_allowed",
                     "blocker_codes", "created_at", "updated_at"
             )),
             Map.entry("stock_auto_participant_v4_calibration_symbol_snapshot", Set.of(
@@ -218,7 +232,10 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "target_liquidity_mandate_count",
                     "target_auto_market_config_count",
                     "target_institution_portfolio_count",
-                    "target_institution_mandate_count", "created_at"
+                    "target_institution_mandate_count",
+                    "target_institution_gross_participation_rate",
+                    "minimum_institution_buy_participation_rate",
+                    "minimum_institution_sell_participation_rate", "created_at"
             )),
             Map.entry(
                     "stock_scaled_market_auto_market_capacity_plan",
@@ -1527,7 +1544,10 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "target_liquidity_mandate_count",
                 "target_auto_market_config_count",
                 "target_institution_portfolio_count",
-                "target_institution_mandate_count", "created_at"
+                "target_institution_mandate_count",
+                "target_institution_gross_participation_rate",
+                "minimum_institution_buy_participation_rate",
+                "minimum_institution_sell_participation_rate", "created_at"
         ));
         requirements.put(
                 "stock_scaled_market_auto_market_capacity_plan",
@@ -1728,6 +1748,19 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "session_close_cancelled_order_count",
                 "auto_submitted_order_count", "auto_cancelled_order_count",
                 "basis_order_contract_violation_count",
+                "target_institution_gross_participation_rate",
+                "minimum_institution_buy_participation_rate",
+                "minimum_institution_sell_participation_rate",
+                "institution_buy_quantity", "institution_sell_quantity",
+                "institution_buy_participation_rate",
+                "institution_sell_participation_rate",
+                "institution_gross_participation_rate",
+                "institution_account_side_share_rate",
+                "institution_gross_attainment_rate",
+                "institution_gross_target_attained",
+                "institution_buy_minimum_attained",
+                "institution_sell_minimum_attained",
+                "institution_participation_observed",
                 "reference_capacity_mismatch_count",
                 "share_structure_mismatch_count", "next_revision_allowed",
                 "blocker_codes", "created_at", "updated_at"

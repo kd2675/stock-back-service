@@ -42,6 +42,12 @@ public class ScaledMarketRoleCapacityPlanService {
             new BigDecimal("0.000001");
     private static final BigDecimal AUTO_MAX_ORDER_DAILY_VOLUME_RATE =
             new BigDecimal("0.120000");
+    private static final BigDecimal TARGET_INSTITUTION_GROSS_PARTICIPATION_RATE =
+            new BigDecimal("0.200000");
+    private static final BigDecimal MINIMUM_INSTITUTION_BUY_PARTICIPATION_RATE =
+            new BigDecimal("0.050000");
+    private static final BigDecimal MINIMUM_INSTITUTION_SELL_PARTICIPATION_RATE =
+            new BigDecimal("0.050000");
 
     private final JdbcTemplate jdbcTemplate;
     private final JdbcClient jdbcClient;
@@ -260,6 +266,9 @@ public class ScaledMarketRoleCapacityPlanService {
                                role_plan.target_auto_market_config_count,
                                role_plan.target_institution_portfolio_count,
                                role_plan.target_institution_mandate_count,
+                               role_plan.target_institution_gross_participation_rate,
+                               role_plan.minimum_institution_buy_participation_rate,
+                               role_plan.minimum_institution_sell_participation_rate,
                                plan.change_reason, plan.created_by,
                                plan.created_at, plan.scheduled_at,
                                plan.scheduled_by, plan.applied_at,
@@ -297,6 +306,15 @@ public class ScaledMarketRoleCapacityPlanService {
                         ),
                         rs.getInt(
                                 "target_institution_mandate_count"
+                        ),
+                        rs.getBigDecimal(
+                                "target_institution_gross_participation_rate"
+                        ),
+                        rs.getBigDecimal(
+                                "minimum_institution_buy_participation_rate"
+                        ),
+                        rs.getBigDecimal(
+                                "minimum_institution_sell_participation_rate"
                         ),
                         rs.getString("change_reason"),
                         rs.getString("created_by"),
@@ -529,6 +547,9 @@ public class ScaledMarketRoleCapacityPlanService {
                 plan.targetAutoMarketConfigCount(),
                 plan.targetInstitutionPortfolioCount(),
                 plan.targetInstitutionMandateCount(),
+                plan.targetInstitutionGrossParticipationRate(),
+                plan.minimumInstitutionBuyParticipationRate(),
+                plan.minimumInstitutionSellParticipationRate(),
                 plan.changeReason(),
                 plan.createdBy(),
                 plan.createdAt(),
@@ -1507,8 +1528,11 @@ public class ScaledMarketRoleCapacityPlanService {
                             target_auto_market_config_count,
                             target_institution_portfolio_count,
                             target_institution_mandate_count,
+                            target_institution_gross_participation_rate,
+                            minimum_institution_buy_participation_rate,
+                            minimum_institution_sell_participation_rate,
                             created_at
-                        ) values (?, ?, ?, ?, ?, ?, ?)
+                        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         planId,
                         pricePlanId,
@@ -1516,6 +1540,9 @@ public class ScaledMarketRoleCapacityPlanService {
                         autoMarketConfigCount,
                         portfolioCount,
                         institutionMandateCount,
+                        TARGET_INSTITUTION_GROSS_PARTICIPATION_RATE,
+                        MINIMUM_INSTITUTION_BUY_PARTICIPATION_RATE,
+                        MINIMUM_INSTITUTION_SELL_PARTICIPATION_RATE,
                         createdAt
                 ),
                 "role-capacity header insert"
@@ -2508,6 +2535,9 @@ public class ScaledMarketRoleCapacityPlanService {
             int targetAutoMarketConfigCount,
             int targetInstitutionPortfolioCount,
             int targetInstitutionMandateCount,
+            BigDecimal targetInstitutionGrossParticipationRate,
+            BigDecimal minimumInstitutionBuyParticipationRate,
+            BigDecimal minimumInstitutionSellParticipationRate,
             String changeReason,
             String createdBy,
             LocalDateTime createdAt,

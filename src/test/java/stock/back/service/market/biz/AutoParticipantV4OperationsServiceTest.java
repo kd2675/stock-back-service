@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.nio.file.Files;
@@ -493,6 +494,27 @@ class AutoParticipantV4OperationsServiceTest {
         assertThat(readiness.turnoverBandStatus()).isEqualTo("BELOW");
         assertThat(readiness.activeParticipantCount()).isOne();
         assertThat(readiness.participantIdentityMismatchCount()).isZero();
+        assertThat(java.util.List.of(
+                readiness.institutionBuyQuantity(),
+                readiness.institutionSellQuantity(),
+                readiness.institutionParticipationObserved(),
+                readiness.institutionBuyMinimumAttained(),
+                readiness.institutionSellMinimumAttained(),
+                readiness.institutionGrossTargetAttained()
+        )).containsExactly(8L, 4L, true, true, true, false);
+        assertThat(java.util.List.of(
+                readiness.institutionBuyParticipationRate(),
+                readiness.institutionSellParticipationRate(),
+                readiness.institutionGrossParticipationRate(),
+                readiness.institutionAccountSideShareRate(),
+                readiness.institutionGrossAttainmentRate()
+        )).containsExactly(
+                new BigDecimal("0.10000000"),
+                new BigDecimal("0.05000000"),
+                new BigDecimal("0.15000000"),
+                new BigDecimal("0.07500000"),
+                new BigDecimal("0.75000000")
+        );
         assertThat(readiness.nextRevisionAllowed()).isTrue();
         assertThat(readiness.symbols()).singleElement().satisfies(symbol -> {
             assertThat(symbol.targetDailyVolumeRate())
@@ -766,6 +788,20 @@ class AutoParticipantV4OperationsServiceTest {
                     auto_submitted_order_count,
                     auto_cancelled_order_count,
                     basis_order_contract_violation_count,
+                    target_institution_gross_participation_rate,
+                    minimum_institution_buy_participation_rate,
+                    minimum_institution_sell_participation_rate,
+                    institution_buy_quantity,
+                    institution_sell_quantity,
+                    institution_buy_participation_rate,
+                    institution_sell_participation_rate,
+                    institution_gross_participation_rate,
+                    institution_account_side_share_rate,
+                    institution_gross_attainment_rate,
+                    institution_gross_target_attained,
+                    institution_buy_minimum_attained,
+                    institution_sell_minimum_attained,
+                    institution_participation_observed,
                     reference_capacity_mismatch_count,
                     share_structure_mismatch_count,
                     next_revision_allowed, blocker_codes,
@@ -775,7 +811,12 @@ class AutoParticipantV4OperationsServiceTest {
                     1, 1, 1, 100, 100.0000, 1, 1, 0,
                     100, 80, 20, 0.80000000,
                     9000.00, 11000.00, 8000.00, 'BELOW',
-                    10, 12, 2, 3, 8, 1, 0, 0, 0,
+                    10, 12, 2, 3, 8, 1, 0,
+                    0.20000000, 0.05000000, 0.05000000,
+                    8, 4, 0.10000000, 0.05000000,
+                    0.15000000, 0.07500000, 0.75000000,
+                    false, true, true, true,
+                    0, 0,
                     true, '', ?, ?
                 )
                 """,

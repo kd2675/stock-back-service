@@ -3170,6 +3170,9 @@ CREATE TABLE IF NOT EXISTS stock_scaled_market_role_capacity_plan (
   target_auto_market_config_count INT NOT NULL,
   target_institution_portfolio_count INT NOT NULL,
   target_institution_mandate_count INT NOT NULL,
+  target_institution_gross_participation_rate DECIMAL(8,6) NOT NULL DEFAULT 0.200000,
+  minimum_institution_buy_participation_rate DECIMAL(8,6) NOT NULL DEFAULT 0.050000,
+  minimum_institution_sell_participation_rate DECIMAL(8,6) NOT NULL DEFAULT 0.050000,
   created_at DATETIME NOT NULL,
   PRIMARY KEY (plan_id),
   UNIQUE KEY uk_stock_scaled_role_price_plan (
@@ -3184,6 +3187,13 @@ CREATE TABLE IF NOT EXISTS stock_scaled_market_role_capacity_plan (
     AND target_institution_mandate_count =
         target_institution_portfolio_count
         * target_liquidity_mandate_count
+    AND target_institution_gross_participation_rate > 0
+    AND target_institution_gross_participation_rate <= 0.200000
+    AND minimum_institution_buy_participation_rate >= 0
+    AND minimum_institution_sell_participation_rate >= 0
+    AND minimum_institution_buy_participation_rate
+        + minimum_institution_sell_participation_rate
+        <= target_institution_gross_participation_rate
   )
 );
 
@@ -3980,6 +3990,20 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_calibration_snapshot (
   auto_submitted_order_count BIGINT NOT NULL,
   auto_cancelled_order_count BIGINT NOT NULL,
   basis_order_contract_violation_count BIGINT NOT NULL,
+  target_institution_gross_participation_rate DECIMAL(18,8) NOT NULL DEFAULT 0.20000000,
+  minimum_institution_buy_participation_rate DECIMAL(18,8) NOT NULL DEFAULT 0.05000000,
+  minimum_institution_sell_participation_rate DECIMAL(18,8) NOT NULL DEFAULT 0.05000000,
+  institution_buy_quantity BIGINT NOT NULL DEFAULT 0,
+  institution_sell_quantity BIGINT NOT NULL DEFAULT 0,
+  institution_buy_participation_rate DECIMAL(18,8) NOT NULL DEFAULT 0.00000000,
+  institution_sell_participation_rate DECIMAL(18,8) NOT NULL DEFAULT 0.00000000,
+  institution_gross_participation_rate DECIMAL(18,8) NOT NULL DEFAULT 0.00000000,
+  institution_account_side_share_rate DECIMAL(18,8) NOT NULL DEFAULT 0.00000000,
+  institution_gross_attainment_rate DECIMAL(18,8) NOT NULL DEFAULT 0.00000000,
+  institution_gross_target_attained BIT NOT NULL DEFAULT b'0',
+  institution_buy_minimum_attained BIT NOT NULL DEFAULT b'0',
+  institution_sell_minimum_attained BIT NOT NULL DEFAULT b'0',
+  institution_participation_observed BIT NOT NULL DEFAULT b'0',
   reference_capacity_mismatch_count INT NOT NULL,
   share_structure_mismatch_count INT NOT NULL,
   next_revision_allowed BIT NOT NULL,
@@ -4015,6 +4039,20 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_calibration_snapshot (
     AND auto_submitted_order_count >= 0
     AND auto_cancelled_order_count >= 0
     AND basis_order_contract_violation_count >= 0
+    AND target_institution_gross_participation_rate > 0
+    AND target_institution_gross_participation_rate <= 0.200000
+    AND minimum_institution_buy_participation_rate >= 0
+    AND minimum_institution_sell_participation_rate >= 0
+    AND minimum_institution_buy_participation_rate
+        + minimum_institution_sell_participation_rate
+        <= target_institution_gross_participation_rate
+    AND institution_buy_quantity >= 0
+    AND institution_sell_quantity >= 0
+    AND institution_buy_participation_rate >= 0
+    AND institution_sell_participation_rate >= 0
+    AND institution_gross_participation_rate >= 0
+    AND institution_account_side_share_rate >= 0
+    AND institution_gross_attainment_rate >= 0
     AND reference_capacity_mismatch_count >= 0
     AND share_structure_mismatch_count >= 0
   ),

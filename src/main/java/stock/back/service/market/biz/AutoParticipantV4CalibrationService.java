@@ -157,6 +157,20 @@ public class AutoParticipantV4CalibrationService {
                 snapshot.autoSubmittedOrderCount(),
                 snapshot.autoCancelledOrderCount(),
                 snapshot.basisOrderContractViolationCount(),
+                snapshot.targetInstitutionGrossParticipationRate(),
+                snapshot.minimumInstitutionBuyParticipationRate(),
+                snapshot.minimumInstitutionSellParticipationRate(),
+                snapshot.institutionBuyQuantity(),
+                snapshot.institutionSellQuantity(),
+                snapshot.institutionBuyParticipationRate(),
+                snapshot.institutionSellParticipationRate(),
+                snapshot.institutionGrossParticipationRate(),
+                snapshot.institutionAccountSideShareRate(),
+                snapshot.institutionGrossAttainmentRate(),
+                snapshot.institutionGrossTargetAttained(),
+                snapshot.institutionBuyMinimumAttained(),
+                snapshot.institutionSellMinimumAttained(),
+                snapshot.institutionParticipationObserved(),
                 nextRevisionAllowed,
                 distinctBlockers,
                 symbols
@@ -172,6 +186,18 @@ public class AutoParticipantV4CalibrationService {
                                contract.target_daily_volume,
                                contract.target_daily_turnover_lower,
                                contract.target_daily_turnover_upper,
+                               coalesce(
+                                   role_plan.target_institution_gross_participation_rate,
+                                   0.200000
+                               ) as target_institution_gross_participation_rate,
+                               coalesce(
+                                   role_plan.minimum_institution_buy_participation_rate,
+                                   0.050000
+                               ) as minimum_institution_buy_participation_rate,
+                               coalesce(
+                                   role_plan.minimum_institution_sell_participation_rate,
+                                   0.050000
+                               ) as minimum_institution_sell_participation_rate,
                                coalesce(population.engine_participant_count, 0)
                                    as engine_participant_count,
                                coalesce(
@@ -185,6 +211,8 @@ public class AutoParticipantV4CalibrationService {
                             population
                             on population.contract_version =
                                contract.contract_version
+                          left join stock_scaled_market_role_capacity_plan role_plan
+                            on role_plan.plan_id = contract.role_capacity_plan_id
                          where contract.status = 'ACTIVE'
                            and contract.effective_business_date <= :tradeDate
                          order by contract.contract_version desc
@@ -203,6 +231,15 @@ public class AutoParticipantV4CalibrationService {
                         rs.getLong("target_daily_volume"),
                         rs.getBigDecimal("target_daily_turnover_lower"),
                         rs.getBigDecimal("target_daily_turnover_upper"),
+                        rs.getBigDecimal(
+                                "target_institution_gross_participation_rate"
+                        ),
+                        rs.getBigDecimal(
+                                "minimum_institution_buy_participation_rate"
+                        ),
+                        rs.getBigDecimal(
+                                "minimum_institution_sell_participation_rate"
+                        ),
                         rs.getInt("engine_participant_count"),
                         rs.getLong("represented_participant_count"),
                         rs.getBigDecimal("population_weight")
@@ -240,6 +277,20 @@ public class AutoParticipantV4CalibrationService {
                                auto_submitted_order_count,
                                auto_cancelled_order_count,
                                basis_order_contract_violation_count,
+                               target_institution_gross_participation_rate,
+                               minimum_institution_buy_participation_rate,
+                               minimum_institution_sell_participation_rate,
+                               institution_buy_quantity,
+                               institution_sell_quantity,
+                               institution_buy_participation_rate,
+                               institution_sell_participation_rate,
+                               institution_gross_participation_rate,
+                               institution_account_side_share_rate,
+                               institution_gross_attainment_rate,
+                               institution_gross_target_attained,
+                               institution_buy_minimum_attained,
+                               institution_sell_minimum_attained,
+                               institution_participation_observed,
                                next_revision_allowed, blocker_codes
                           from stock_auto_participant_v4_calibration_snapshot
                          where contract_version = :contractVersion
@@ -287,6 +338,36 @@ public class AutoParticipantV4CalibrationService {
                         rs.getLong("auto_submitted_order_count"),
                         rs.getLong("auto_cancelled_order_count"),
                         rs.getLong("basis_order_contract_violation_count"),
+                        rs.getBigDecimal(
+                                "target_institution_gross_participation_rate"
+                        ),
+                        rs.getBigDecimal(
+                                "minimum_institution_buy_participation_rate"
+                        ),
+                        rs.getBigDecimal(
+                                "minimum_institution_sell_participation_rate"
+                        ),
+                        rs.getLong("institution_buy_quantity"),
+                        rs.getLong("institution_sell_quantity"),
+                        rs.getBigDecimal(
+                                "institution_buy_participation_rate"
+                        ),
+                        rs.getBigDecimal(
+                                "institution_sell_participation_rate"
+                        ),
+                        rs.getBigDecimal(
+                                "institution_gross_participation_rate"
+                        ),
+                        rs.getBigDecimal(
+                                "institution_account_side_share_rate"
+                        ),
+                        rs.getBigDecimal(
+                                "institution_gross_attainment_rate"
+                        ),
+                        rs.getBoolean("institution_gross_target_attained"),
+                        rs.getBoolean("institution_buy_minimum_attained"),
+                        rs.getBoolean("institution_sell_minimum_attained"),
+                        rs.getBoolean("institution_participation_observed"),
                         rs.getBoolean("next_revision_allowed"),
                         rs.getString("blocker_codes")
                 ))
@@ -387,6 +468,20 @@ public class AutoParticipantV4CalibrationService {
                 0L,
                 0L,
                 0L,
+                BigDecimal.ZERO.setScale(8),
+                BigDecimal.ZERO.setScale(8),
+                BigDecimal.ZERO.setScale(8),
+                0L,
+                0L,
+                BigDecimal.ZERO.setScale(8),
+                BigDecimal.ZERO.setScale(8),
+                BigDecimal.ZERO.setScale(8),
+                BigDecimal.ZERO.setScale(8),
+                BigDecimal.ZERO.setScale(8),
+                false,
+                false,
+                false,
+                false,
                 false,
                 blockers.stream().distinct().toList(),
                 List.of()
@@ -435,6 +530,20 @@ public class AutoParticipantV4CalibrationService {
                 0L,
                 0L,
                 0L,
+                contract.targetInstitutionGrossParticipationRate(),
+                contract.minimumInstitutionBuyParticipationRate(),
+                contract.minimumInstitutionSellParticipationRate(),
+                0L,
+                0L,
+                BigDecimal.ZERO.setScale(8),
+                BigDecimal.ZERO.setScale(8),
+                BigDecimal.ZERO.setScale(8),
+                BigDecimal.ZERO.setScale(8),
+                BigDecimal.ZERO.setScale(8),
+                false,
+                false,
+                false,
+                false,
                 false,
                 blockers.stream().distinct().toList(),
                 List.of()
@@ -459,6 +568,9 @@ public class AutoParticipantV4CalibrationService {
             long targetDailyVolume,
             BigDecimal targetDailyTurnoverLower,
             BigDecimal targetDailyTurnoverUpper,
+            BigDecimal targetInstitutionGrossParticipationRate,
+            BigDecimal minimumInstitutionBuyParticipationRate,
+            BigDecimal minimumInstitutionSellParticipationRate,
             int engineParticipantCount,
             long representedParticipantCount,
             BigDecimal populationWeight
@@ -493,6 +605,20 @@ public class AutoParticipantV4CalibrationService {
             long autoSubmittedOrderCount,
             long autoCancelledOrderCount,
             long basisOrderContractViolationCount,
+            BigDecimal targetInstitutionGrossParticipationRate,
+            BigDecimal minimumInstitutionBuyParticipationRate,
+            BigDecimal minimumInstitutionSellParticipationRate,
+            long institutionBuyQuantity,
+            long institutionSellQuantity,
+            BigDecimal institutionBuyParticipationRate,
+            BigDecimal institutionSellParticipationRate,
+            BigDecimal institutionGrossParticipationRate,
+            BigDecimal institutionAccountSideShareRate,
+            BigDecimal institutionGrossAttainmentRate,
+            boolean institutionGrossTargetAttained,
+            boolean institutionBuyMinimumAttained,
+            boolean institutionSellMinimumAttained,
+            boolean institutionParticipationObserved,
             boolean nextRevisionAllowed,
             String blockerCodes
     ) {
