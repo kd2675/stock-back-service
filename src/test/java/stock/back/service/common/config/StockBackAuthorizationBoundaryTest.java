@@ -1430,6 +1430,15 @@ class StockBackAuthorizationBoundaryTest {
     }
 
     @Test
+    void getAdminTotalAssetHistory_groupScope_isAllowed() throws Exception {
+        mockMvc.perform(get("/api/stock/v1/markets/admin/total-asset-history?page=0&participantScope=INSTITUTIONAL")
+                        .header("X-User-Key", "stock-admin-key")
+                        .header("X-User-Role", "ROLE_ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("\"participantScope\":\"INSTITUTIONAL\"")));
+    }
+
+    @Test
     void getAdminTotalAssetHistory_userPrincipalHeaders_returnsForbidden() throws Exception {
         mockMvc.perform(get("/api/stock/v1/markets/admin/total-asset-history")
                         .header("X-User-Key", "stock-user-key")

@@ -382,6 +382,44 @@ class AdminFlowQueryServiceTest {
         assertThat(autoPage.content()).hasSize(1);
         assertThat(autoPage.content().getFirst().totalAsset()).isEqualByComparingTo("1000.00");
         assertThat(manualPage.content()).isEmpty();
+        assertThat(manualPage.roleFrozenFrom()).isNull();
+    }
+
+    @Test
+    void getAdminTotalAssetHistory_institutionalScope_combinesThreeInstitutionRolesOnly() {
+        JdbcTemplate jdbcTemplate = createJdbcTemplate("admin_flow_query_service_total_asset_institutional_scope_test");
+        AdminFlowQueryService service = createService(jdbcTemplate);
+        LocalDate snapshotDate = SIMULATION_DAY_START.toLocalDate();
+        insertPostCloseCycle(jdbcTemplate, 10L, snapshotDate, "PORTFOLIO_SETTLED");
+        insertCloseAccountSnapshot(jdbcTemplate, 1L, 10L, 1L, "institution-at-close", "INSTITUTIONAL_INVESTOR", "600", "0", "400", 10L, 2L, 1L);
+        insertCloseAccountSnapshot(jdbcTemplate, 2L, 10L, 2L, "lp-at-close", "LIQUIDITY_PROVIDER", "300", "0", "200", 5L, 1L, 1L);
+        insertCloseAccountSnapshot(jdbcTemplate, 3L, 10L, 3L, "underwriter-at-close", "ISSUE_UNDERWRITER", "900", "0", "600", 15L, 3L, 1L);
+        insertCloseAccountSnapshot(jdbcTemplate, 4L, 10L, 4L, "manual-at-close", "MANUAL_PARTICIPANT", "120", "0", "80", 2L, 0L, 1L);
+
+        var institutionalPage = service.getAdminTotalAssetHistory(0, AdminParticipantScope.INSTITUTIONAL);
+
+        assertThat(institutionalPage.participantScope()).isEqualTo(AdminParticipantScope.INSTITUTIONAL);
+        assertThat(institutionalPage.content()).hasSize(1);
+        assertThat(institutionalPage.content().getFirst().accountCount()).isEqualTo(3L);
+        assertThat(institutionalPage.content().getFirst().totalAsset()).isEqualByComparingTo("3000.00");
+        assertThat(institutionalPage.content().getFirst().holdingQuantity()).isEqualTo(30L);
+    }
+
+    @Test
+    void getAdminTotalAssetHistory_otherScope_readsSystemCustodyOnly() {
+        JdbcTemplate jdbcTemplate = createJdbcTemplate("admin_flow_query_service_total_asset_other_scope_test");
+        AdminFlowQueryService service = createService(jdbcTemplate);
+        LocalDate snapshotDate = SIMULATION_DAY_START.toLocalDate();
+        insertPostCloseCycle(jdbcTemplate, 10L, snapshotDate, "PORTFOLIO_SETTLED");
+        insertCloseAccountSnapshot(jdbcTemplate, 1L, 10L, 1L, "custody-at-close", "SYSTEM_CUSTODY", "700", "0", "300", 7L, 1L, 1L);
+        insertCloseAccountSnapshot(jdbcTemplate, 2L, 10L, 2L, "manual-at-close", "MANUAL_PARTICIPANT", "120", "0", "80", 2L, 0L, 1L);
+
+        var otherPage = service.getAdminTotalAssetHistory(0, AdminParticipantScope.OTHER);
+
+        assertThat(otherPage.participantScope()).isEqualTo(AdminParticipantScope.OTHER);
+        assertThat(otherPage.content()).hasSize(1);
+        assertThat(otherPage.content().getFirst().accountCount()).isEqualTo(1L);
+        assertThat(otherPage.content().getFirst().totalAsset()).isEqualByComparingTo("1000.00");
     }
 
     @Test

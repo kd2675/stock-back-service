@@ -1,5 +1,5 @@
 <!-- Parent: ../AGENTS.md -->
-<!-- Updated: 2026-08-03 -->
+<!-- Updated: 2026-08-06 -->
 
 # stock-back-service
 
@@ -17,7 +17,7 @@
 
 - `/api/stock/v1/system/status`
 - `/api/stock/v1/markets/**`
-- `/api/stock/v1/markets/admin/total-asset-history`
+- `/api/stock/v1/markets/admin/total-asset-history` (`ALL`, 원천 참여자 역할, `INSTITUTIONAL`=기관투자자+LP+인수기관, `OTHER`=시스템 보관)
 - `GET /api/stock/v1/markets/admin/fund-flow-breakdown` (`ADMIN`, 전체와 현재 참여자 역할별 자산·자금 집계를 한 번에 반환)
 - `/api/stock/v1/markets/prices/{symbol}/ticks`
 - `/api/stock/v1/markets/order-books/{symbol}`

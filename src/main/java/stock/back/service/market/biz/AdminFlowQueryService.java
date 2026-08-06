@@ -576,6 +576,9 @@ public class AdminFlowQueryService {
         AdminParticipantScope normalizedParticipantScope = participantScope == null
                 ? AdminParticipantScope.ALL
                 : participantScope;
+        List<String> participantCategories = normalizedParticipantScope.participantCategories().stream()
+                .map(Enum::name)
+                .toList();
         AdminTotalAssetHistoryPageRequest pageRequest = AdminTotalAssetHistoryPageRequest.of(page);
         long total = jdbcClient.sql("""
                 select count(distinct cycle.business_date)
@@ -592,9 +595,9 @@ public class AdminFlowQueryService {
                    and snapshot.account_status = 'ACTIVE'
                    and snapshot.user_key is not null
                    and snapshot.reconciliation_status = 'MATCHED'
-                   and (? = 'ALL' or snapshot.participant_category = ?)
+                   and snapshot.participant_category in (:participantCategories)
                 """)
-                .params(normalizedParticipantScope.name(), normalizedParticipantScope.name())
+                .param("participantCategories", participantCategories)
                 .query(Long.class)
                 .single();
         int totalPages = pageRequest.totalPages(total);
@@ -621,17 +624,14 @@ public class AdminFlowQueryService {
                    and snapshot.account_status = 'ACTIVE'
                    and snapshot.user_key is not null
                    and snapshot.reconciliation_status = 'MATCHED'
-                   and (? = 'ALL' or snapshot.participant_category = ?)
+                   and snapshot.participant_category in (:participantCategories)
                  group by cycle.business_date
                  order by cycle.business_date desc
-                 limit ? offset ?
+                 limit :querySize offset :offset
                 """)
-                .params(
-                        normalizedParticipantScope.name(),
-                        normalizedParticipantScope.name(),
-                        pageRequest.querySize(),
-                        pageRequest.offset()
-                )
+                .param("participantCategories", participantCategories)
+                .param("querySize", pageRequest.querySize())
+                .param("offset", pageRequest.offset())
                 .query((rs, rowNum) -> new TotalAssetDailyAggregate(
                         rs.getObject("snapshot_date", LocalDate.class),
                         rs.getLong("account_count"),
@@ -654,9 +654,10 @@ public class AdminFlowQueryService {
                    and snapshot.account_status = 'ACTIVE'
                    and snapshot.user_key is not null
                    and snapshot.reconciliation_status = 'MATCHED'
-                   and (? = 'ALL' or snapshot.participant_category = ?)
+                   and snapshot.participant_category in (:participantCategories)
+                having min(cycle.business_date) is not null
                 """)
-                .params(normalizedParticipantScope.name(), normalizedParticipantScope.name())
+                .param("participantCategories", participantCategories)
                 .query(LocalDate.class)
                 .optional()
                 .orElse(null);
