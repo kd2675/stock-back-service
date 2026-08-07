@@ -263,9 +263,9 @@ public class AutoParticipantManagementService {
                         : participant.getProfileType().name(),
                 stockAutoParticipantProfileConfigRepository.findById(participant.getProfileType())
                         .map(config -> config.getBehaviorModelVersion() == null
-                                ? "V4"
+                                ? "V5"
                                 : config.getBehaviorModelVersion().name())
-                        .orElse("V4"),
+                        .orElse("V5"),
                 participant.getBehaviorSeed() == null ? null : participant.getBehaviorSeed().toString(),
                 participant.getRecurringCashAmount(),
                 participant.getRecurringCashIntervalValue(),

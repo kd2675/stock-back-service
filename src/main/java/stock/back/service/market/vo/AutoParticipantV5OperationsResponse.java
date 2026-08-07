@@ -5,7 +5,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
-public record AutoParticipantV4OperationsResponse(
+public record AutoParticipantV5OperationsResponse(
         LocalDate simulationTradeDate,
         List<PolicyRevision> policies,
         DailySummary dailySummary,
@@ -79,9 +79,7 @@ public record AutoParticipantV4OperationsResponse(
             LocalDate basisBusinessDate,
             int targetSymbolCount,
             int observedSymbolCount,
-            int engineParticipantCount,
-            long representedParticipantCount,
-            BigDecimal populationWeight,
+            int participantCount,
             int observedParticipantStateCount,
             int activeParticipantCount,
             int participantIdentityMismatchCount,
@@ -100,6 +98,20 @@ public record AutoParticipantV4OperationsResponse(
             long sessionCloseCancelledOrderCount,
             long autoSubmittedOrderCount,
             long autoCancelledOrderCount,
+            long autoQuantityTargetLower,
+            long autoQuantityTargetUpper,
+            long autoSubmittedQuantity,
+            String autoSubmissionBandStatus,
+            long autoExecutedBuyQuantity,
+            long autoExecutedSellQuantity,
+            long autoExecutedGrossQuantity,
+            String autoExecutionBandStatus,
+            long targetAutoSubmittedOrderCount,
+            long autoSubmittedOrderCountLower,
+            long autoSubmittedOrderCountUpper,
+            String autoOrderCountBandStatus,
+            int autoSubmittingParticipantCount,
+            long autoCancelledRemainingQuantity,
             long basisOrderContractViolationCount,
             BigDecimal targetInstitutionGrossParticipationRate,
             BigDecimal minimumInstitutionBuyParticipationRate,

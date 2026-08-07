@@ -256,7 +256,7 @@ public class StockAutoParticipantProfileConfig {
     ) {
         StockAutoParticipantProfileConfig config = new StockAutoParticipantProfileConfig();
         config.profileType = profileType;
-        config.behaviorModelVersion = AutoParticipantBehaviorModelVersion.V4;
+        config.behaviorModelVersion = AutoParticipantBehaviorModelVersion.V5;
         config.update(
                 newsWeight,
                 momentumWeight,

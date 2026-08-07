@@ -302,18 +302,33 @@ class ScaledMarketContractScheduleServiceTest {
                 """
                 insert into stock_auto_participant_population_contract(
                     contract_version, engine_participant_count,
-                    represented_participant_count,
-                    population_weight,
+                    target_auto_submitted_order_count,
                     target_auto_participant_aum,
                     target_auto_participant_aum_rate,
                     capital_basis, created_at, updated_at
                 ) values (
-                    ?, 1, 100, 100.0000,
+                    ?, 1, 16,
                     21000.00, 1.00000000,
                     'PRESERVE_BASELINE_AUM_RATE', ?, ?
                 )
                 """,
                 CONTRACT_VERSION,
+                NOW.minusDays(1),
+                NOW.minusDays(1)
+        );
+        jdbcTemplate.update(
+                """
+                insert into stock_auto_participant_policy_revision(
+                    behavior_model_version, status, effective_trade_date,
+                    runtime_enabled, policy_json, created_by, created_at,
+                    activated_at, retired_at
+                ) values (
+                    'V5', 'ACTIVE', ?, true,
+                    '{"model":"V5","algorithmRevision":"V5-FRESH-1"}',
+                    'TEST', ?, ?, null
+                )
+                """,
+                PREPARING_DATE.minusDays(1),
                 NOW.minusDays(1),
                 NOW.minusDays(1)
         );

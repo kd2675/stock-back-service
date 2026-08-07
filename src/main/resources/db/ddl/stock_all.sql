@@ -688,7 +688,20 @@ CREATE TABLE IF NOT EXISTS stock_order (
   CONSTRAINT chk_stock_order_funding_budget_type CHECK (funding_budget_type IS NULL OR funding_budget_type IN ('PAYDAY', 'DIVIDEND')),
   CONSTRAINT chk_stock_order_auto_behavior_model CHECK (
     auto_behavior_model_version IS NULL
-    OR auto_behavior_model_version IN ('V3', 'V4')
+    OR auto_behavior_model_version IN ('V3', 'V4', 'V5')
+  ),
+  CONSTRAINT chk_stock_order_v5_auto_metadata CHECK (
+    auto_behavior_model_version IS NULL
+    OR auto_behavior_model_version <> 'V5'
+    OR (
+      origin_type = 'AUTO_PARTICIPANT'
+      AND auto_profile_type IS NOT NULL
+      AND auto_policy_version IS NOT NULL
+      AND auto_behavior_event_sequence IS NOT NULL
+      AND auto_decision_trace IS NOT NULL
+      AND auto_decision_trace <> ''
+      AND decision_urgency IS NOT NULL
+    )
   ),
   CONSTRAINT chk_stock_order_auto_policy_version CHECK (
     auto_policy_version IS NULL OR auto_policy_version > 0
@@ -718,6 +731,11 @@ CREATE TABLE IF NOT EXISTS stock_order (
       WHEN 'RISK_REDUCTION' THEN 1
       WHEN 'ROLE_SUSPENDED' THEN 1
       WHEN 'POST_ONLY_WOULD_TAKE' THEN 1
+      WHEN 'PROFILE_TTL_EXPIRED' THEN 1
+      WHEN 'PROFILE_OBJECTIVE_REPRICE' THEN 1
+      WHEN 'PROFILE_PARTIAL_FILL' THEN 1
+      WHEN 'PROFILE_PRICE_DRIFT' THEN 1
+      WHEN 'PROFILE_RECONSIDERATION' THEN 1
       ELSE 0
     END = 1
   ),
@@ -1579,7 +1597,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_order_budget (
 
 CREATE TABLE IF NOT EXISTS stock_auto_participant_profile_config (
   profile_type VARCHAR(40) NOT NULL,
-  behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V4',
+  behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V5',
   news_weight DECIMAL(8,4) DEFAULT NULL,
   momentum_weight DECIMAL(8,4) DEFAULT NULL,
   contrarian_weight DECIMAL(8,4) DEFAULT NULL,
@@ -1642,7 +1660,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_profile_config (
     END = 1
   ),
   CONSTRAINT chk_stock_auto_profile_behavior_model CHECK (
-    behavior_model_version = 'V4'
+    behavior_model_version = 'V5'
   ),
   CONSTRAINT chk_stock_auto_profile_news_weight CHECK (news_weight IS NULL OR (news_weight >= 0 AND news_weight <= 1)),
   CONSTRAINT chk_stock_auto_profile_momentum_weight CHECK (momentum_weight IS NULL OR (momentum_weight >= 0 AND momentum_weight <= 1)),
@@ -2805,8 +2823,7 @@ CREATE TABLE IF NOT EXISTS stock_scaled_market_symbol_target (
 CREATE TABLE IF NOT EXISTS stock_auto_participant_population_contract (
   contract_version BIGINT NOT NULL,
   engine_participant_count INT NOT NULL,
-  represented_participant_count BIGINT NOT NULL,
-  population_weight DECIMAL(12,4) NOT NULL,
+  target_auto_submitted_order_count BIGINT NOT NULL,
   target_auto_participant_aum DECIMAL(24,2) NOT NULL,
   target_auto_participant_aum_rate DECIMAL(12,8) NOT NULL,
   capital_basis VARCHAR(40) NOT NULL,
@@ -2815,10 +2832,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_population_contract (
   PRIMARY KEY (contract_version),
   CONSTRAINT chk_stock_auto_population_counts CHECK (
     engine_participant_count > 0
-    AND represented_participant_count >= engine_participant_count
-    AND population_weight >= 1
-    AND represented_participant_count =
-        engine_participant_count * population_weight
+    AND target_auto_submitted_order_count > 0
   ),
   CONSTRAINT chk_stock_auto_population_capital CHECK (
     target_auto_participant_aum > 0
@@ -3786,7 +3800,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_symbol_config (
 
 CREATE TABLE IF NOT EXISTS stock_auto_participant_policy_revision (
   policy_version BIGINT NOT NULL AUTO_INCREMENT,
-  behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V4',
+  behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V5',
   status VARCHAR(20) NOT NULL,
   effective_trade_date DATE NULL,
   runtime_enabled BIT NOT NULL DEFAULT b'1',
@@ -3803,12 +3817,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_policy_revision (
     behavior_model_version, status, effective_trade_date, policy_version
   ),
   CONSTRAINT chk_stock_auto_policy_model CHECK (
-    behavior_model_version = 'V4'
-    OR (
-      behavior_model_version = 'V3'
-      AND status = 'RETIRED'
-      AND runtime_enabled = b'0'
-    )
+    behavior_model_version = 'V5'
   ),
   CONSTRAINT chk_stock_auto_policy_status CHECK (
     CASE `status`
@@ -3846,22 +3855,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_policy_revision (
   )
 );
 
-INSERT INTO stock_auto_participant_policy_revision(
-    behavior_model_version, status, effective_trade_date, runtime_enabled,
-    policy_json, created_by, created_at, activated_at, retired_at
-)
-SELECT
-    'V4', 'ACTIVE', '1970-01-01', b'1',
-    '{"model":"V4","executionIntercept":-0.35,"signalSensitivity":1.70,"fatigueSensitivity":1.15,"fatigueHalfLifeSeconds":2700,"reentryTauSeconds":180,"ordinaryQuantityGamma":3.0,"rareOrderProbability":0.025,"attentionScale":1.0,"executionInterceptOffset":0.0,"followThroughScale":1.0,"ordinaryChildNotionalRate":0.0,"rareChildNotionalRate":0.0,"directionalUrgencyScale":0.0,"maxAttentionEventsPerSession":0.0}',
-    'SYSTEM', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, NULL
-WHERE NOT EXISTS (
-    SELECT 1
-     FROM stock_auto_participant_policy_revision
-     WHERE behavior_model_version = 'V4'
-       AND status = 'ACTIVE'
-);
-
-CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
+CREATE TABLE IF NOT EXISTS stock_auto_participant_v5_daily_state (
   simulation_trade_date DATE NOT NULL,
   account_id BIGINT NOT NULL,
   user_key VARCHAR(64) NOT NULL,
@@ -3876,10 +3870,8 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
   fatigue_updated_at DATETIME NOT NULL,
   submitted_order_count BIGINT NOT NULL DEFAULT 0,
   submitted_notional DECIMAL(24,2) NOT NULL DEFAULT 0.00,
-  submitted_rare_large_order_count BIGINT NOT NULL DEFAULT 0,
   observed_submission_count BIGINT NOT NULL DEFAULT 0,
   observed_submission_notional DECIMAL(24,2) NOT NULL DEFAULT 0.00,
-  observed_rare_large_order_count BIGINT NOT NULL DEFAULT 0,
   observed_execution_count BIGINT NOT NULL DEFAULT 0,
   observed_execution_notional DECIMAL(24,2) NOT NULL DEFAULT 0.00,
   observed_cancel_count BIGINT NOT NULL DEFAULT 0,
@@ -3921,14 +3913,10 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
   CONSTRAINT chk_stock_auto_behavior_submission CHECK (
     submitted_order_count >= 0
     AND submitted_notional >= 0
-    AND submitted_rare_large_order_count >= 0
-    AND submitted_rare_large_order_count <= submitted_order_count
   ),
   CONSTRAINT chk_stock_auto_behavior_observed CHECK (
     observed_submission_count >= 0
     AND observed_submission_notional >= 0
-    AND observed_rare_large_order_count >= 0
-    AND observed_rare_large_order_count <= observed_submission_count
     AND observed_execution_count >= 0
     AND observed_execution_notional >= 0
     AND observed_cancel_count >= 0
@@ -3937,12 +3925,11 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_daily_behavior_state (
   CONSTRAINT chk_stock_auto_behavior_feedback_cursor CHECK (
     observed_submission_count <= submitted_order_count
     AND observed_submission_notional <= submitted_notional
-    AND observed_rare_large_order_count <= submitted_rare_large_order_count
   ),
   CONSTRAINT chk_stock_auto_behavior_optimistic_version CHECK (optimistic_version >= 0)
 );
 
-CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_runtime_failure (
+CREATE TABLE IF NOT EXISTS stock_auto_participant_v5_runtime_failure (
   id BIGINT NOT NULL AUTO_INCREMENT,
   simulation_trade_date DATE NOT NULL,
   failed_at DATETIME NOT NULL,
@@ -3952,17 +3939,17 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_runtime_failure (
   error_message VARCHAR(1000) NOT NULL,
   created_at DATETIME NOT NULL,
   PRIMARY KEY (id),
-  KEY idx_stock_auto_v4_runtime_failure_date (
+  KEY idx_stock_auto_v5_runtime_failure_date (
     simulation_trade_date, id
   ),
-  CONSTRAINT chk_stock_auto_v4_runtime_failure_identity CHECK (
+  CONSTRAINT chk_stock_auto_v5_runtime_failure_identity CHECK (
     failure_stage <> ''
     AND failure_class <> ''
     AND error_message <> ''
   )
 );
 
-CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_calibration_snapshot (
+CREATE TABLE IF NOT EXISTS stock_auto_participant_v5_calibration_snapshot (
   close_run_id BIGINT NOT NULL,
   simulation_trade_date DATE NOT NULL,
   contract_version BIGINT NOT NULL,
@@ -3970,8 +3957,6 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_calibration_snapshot (
   target_symbol_count INT NOT NULL,
   observed_symbol_count INT NOT NULL,
   engine_participant_count INT NOT NULL,
-  represented_participant_count BIGINT NOT NULL,
-  population_weight DECIMAL(12,4) NOT NULL,
   observed_participant_state_count INT NOT NULL,
   active_participant_count INT NOT NULL,
   participant_identity_mismatch_count INT NOT NULL,
@@ -3989,6 +3974,20 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_calibration_snapshot (
   session_close_cancelled_order_count BIGINT NOT NULL,
   auto_submitted_order_count BIGINT NOT NULL,
   auto_cancelled_order_count BIGINT NOT NULL,
+  auto_quantity_target_lower BIGINT NOT NULL,
+  auto_quantity_target_upper BIGINT NOT NULL,
+  auto_submitted_quantity BIGINT NOT NULL,
+  auto_submission_band_status VARCHAR(20) NOT NULL,
+  auto_executed_buy_quantity BIGINT NOT NULL,
+  auto_executed_sell_quantity BIGINT NOT NULL,
+  auto_executed_gross_quantity BIGINT NOT NULL,
+  auto_execution_band_status VARCHAR(20) NOT NULL,
+  target_auto_submitted_order_count BIGINT NOT NULL,
+  auto_submitted_order_count_lower BIGINT NOT NULL,
+  auto_submitted_order_count_upper BIGINT NOT NULL,
+  auto_order_count_band_status VARCHAR(20) NOT NULL,
+  auto_submitting_participant_count INT NOT NULL,
+  auto_cancelled_remaining_quantity BIGINT NOT NULL,
   basis_order_contract_violation_count BIGINT NOT NULL,
   target_institution_gross_participation_rate DECIMAL(18,8) NOT NULL DEFAULT 0.20000000,
   minimum_institution_buy_participation_rate DECIMAL(18,8) NOT NULL DEFAULT 0.05000000,
@@ -4011,23 +4010,23 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_calibration_snapshot (
   created_at DATETIME NOT NULL,
   updated_at DATETIME NOT NULL,
   PRIMARY KEY (close_run_id),
-  UNIQUE KEY uk_stock_auto_v4_calibration_date (
+  UNIQUE KEY uk_stock_auto_v5_calibration_date (
     simulation_trade_date, contract_version, policy_version
   ),
-  KEY idx_stock_auto_v4_calibration_basis (
+  KEY idx_stock_auto_v5_calibration_basis (
     contract_version, policy_version, simulation_trade_date, close_run_id
   ),
-  CONSTRAINT chk_stock_auto_v4_calibration_identity CHECK (
+  CONSTRAINT chk_stock_auto_v5_calibration_identity CHECK (
     close_run_id > 0 AND contract_version > 0 AND policy_version > 0
   ),
-  CONSTRAINT chk_stock_auto_v4_calibration_counts CHECK (
+  CONSTRAINT chk_stock_auto_v5_calibration_counts CHECK (
     target_symbol_count > 0
     AND observed_symbol_count >= 0
     AND engine_participant_count > 0
-    AND represented_participant_count >= engine_participant_count
-    AND population_weight >= 1
     AND observed_participant_state_count >= 0
     AND active_participant_count >= 0
+    AND auto_submitting_participant_count >= 0
+    AND auto_submitting_participant_count <= active_participant_count
     AND participant_identity_mismatch_count >= 0
     AND target_daily_volume > 0
     AND observed_daily_volume >= 0
@@ -4038,8 +4037,41 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_calibration_snapshot (
     AND session_close_cancelled_order_count >= 0
     AND auto_submitted_order_count >= 0
     AND auto_cancelled_order_count >= 0
+    AND auto_cancelled_order_count <= auto_submitted_order_count
+    AND auto_cancelled_remaining_quantity >= 0
+    AND auto_cancelled_remaining_quantity <= auto_submitted_quantity
     AND basis_order_contract_violation_count >= 0
-    AND target_institution_gross_participation_rate > 0
+    AND reference_capacity_mismatch_count >= 0
+    AND share_structure_mismatch_count >= 0
+  ),
+  CONSTRAINT chk_stock_auto_v5_calibration_auto_quantity CHECK (
+    auto_quantity_target_lower > 0
+    AND auto_quantity_target_upper >= auto_quantity_target_lower
+    AND auto_submitted_quantity >= 0
+    AND auto_executed_buy_quantity >= 0
+    AND auto_executed_sell_quantity >= 0
+    AND auto_executed_gross_quantity =
+        auto_executed_buy_quantity + auto_executed_sell_quantity
+  ),
+  CONSTRAINT chk_stock_auto_v5_calibration_auto_order_count CHECK (
+    target_auto_submitted_order_count > 0
+    AND auto_submitted_order_count_lower > 0
+    AND auto_submitted_order_count_upper >=
+        auto_submitted_order_count_lower
+  ),
+  CONSTRAINT chk_stock_auto_v5_calibration_turnover CHECK (
+    target_daily_turnover_lower > 0
+    AND target_daily_turnover_upper >= target_daily_turnover_lower
+    AND observed_daily_turnover >= 0
+  ),
+  CONSTRAINT chk_stock_auto_v5_calibration_bands CHECK (
+    turnover_band_status IN ('BELOW', 'WITHIN', 'ABOVE')
+    AND auto_submission_band_status IN ('BELOW', 'WITHIN', 'ABOVE')
+    AND auto_execution_band_status IN ('BELOW', 'WITHIN', 'ABOVE')
+    AND auto_order_count_band_status IN ('BELOW', 'WITHIN', 'ABOVE')
+  ),
+  CONSTRAINT chk_stock_auto_v5_calibration_institution CHECK (
+    target_institution_gross_participation_rate > 0
     AND target_institution_gross_participation_rate <= 0.200000
     AND minimum_institution_buy_participation_rate >= 0
     AND minimum_institution_sell_participation_rate >= 0
@@ -4053,20 +4085,10 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_calibration_snapshot (
     AND institution_gross_participation_rate >= 0
     AND institution_account_side_share_rate >= 0
     AND institution_gross_attainment_rate >= 0
-    AND reference_capacity_mismatch_count >= 0
-    AND share_structure_mismatch_count >= 0
-  ),
-  CONSTRAINT chk_stock_auto_v4_calibration_turnover CHECK (
-    target_daily_turnover_lower > 0
-    AND target_daily_turnover_upper >= target_daily_turnover_lower
-    AND observed_daily_turnover >= 0
-  ),
-  CONSTRAINT chk_stock_auto_v4_calibration_band CHECK (
-    turnover_band_status IN ('BELOW', 'WITHIN', 'ABOVE')
   )
 );
 
-CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_calibration_symbol_snapshot (
+CREATE TABLE IF NOT EXISTS stock_auto_participant_v5_calibration_symbol_snapshot (
   close_run_id BIGINT NOT NULL,
   symbol VARCHAR(20) NOT NULL,
   calibration_priority INT NOT NULL,
@@ -4089,11 +4111,11 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_calibration_symbol_snapshot
   share_structure_matched BIT NOT NULL,
   created_at DATETIME NOT NULL,
   PRIMARY KEY (close_run_id, symbol),
-  KEY idx_stock_auto_v4_calibration_symbol (symbol, close_run_id),
-  CONSTRAINT chk_stock_auto_v4_calibration_symbol_identity CHECK (
+  KEY idx_stock_auto_v5_calibration_symbol (symbol, close_run_id),
+  CONSTRAINT chk_stock_auto_v5_calibration_symbol_identity CHECK (
     close_run_id > 0 AND symbol <> '' AND calibration_priority > 0
   ),
-  CONSTRAINT chk_stock_auto_v4_calibration_symbol_counts CHECK (
+  CONSTRAINT chk_stock_auto_v5_calibration_symbol_counts CHECK (
     target_issued_shares > 0
     AND observed_issued_shares >= 0
     AND target_tradable_shares > 0
@@ -4107,7 +4129,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_calibration_symbol_snapshot
     AND volume_attainment_rate >= 0
     AND execution_count >= 0
   ),
-  CONSTRAINT chk_stock_auto_v4_calibration_symbol_amounts CHECK (
+  CONSTRAINT chk_stock_auto_v5_calibration_symbol_amounts CHECK (
     target_reference_price > 0
     AND observed_close_price >= 0
     AND target_daily_turnover > 0
@@ -4115,11 +4137,11 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v4_calibration_symbol_snapshot
   )
 );
 
-CREATE TABLE IF NOT EXISTS stock_auto_participant_order_schedule (
+CREATE TABLE IF NOT EXISTS stock_auto_participant_v5_order_schedule (
   account_id BIGINT NOT NULL,
   user_key VARCHAR(64) NOT NULL,
   profile_type VARCHAR(40) NOT NULL,
-  behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V4',
+  behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V5',
   simulation_trade_date DATE NOT NULL,
   next_attention_at DATETIME NULL,
   next_profile_evaluation_at DATETIME NULL,
@@ -4136,7 +4158,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_order_schedule (
   KEY idx_stock_auto_order_schedule_due (next_run_at, lease_until, priority, account_id),
   KEY idx_stock_auto_order_schedule_profile_due (profile_type, next_run_at, account_id),
   KEY idx_stock_auto_order_schedule_trade_date (simulation_trade_date, next_run_at, account_id),
-  CONSTRAINT chk_stock_auto_order_schedule_model CHECK (behavior_model_version = 'V4'),
+  CONSTRAINT chk_stock_auto_order_schedule_model CHECK (behavior_model_version = 'V5'),
   CONSTRAINT chk_stock_auto_order_schedule_next_run CHECK (
     (
       next_run_at IS NULL

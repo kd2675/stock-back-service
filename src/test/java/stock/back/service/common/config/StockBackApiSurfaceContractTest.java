@@ -67,8 +67,8 @@ class StockBackApiSurfaceContractTest {
             "GET /api/stock/v1/markets/virtual-market",
             "GET /api/stock/v1/markets/order-book-market",
             "GET /api/stock/v1/markets/auto-market",
-            "GET /api/stock/v1/markets/auto-market/v4/operations",
-            "PATCH /api/stock/v1/markets/auto-market/v4/runtime",
+            "GET /api/stock/v1/markets/auto-market/v5/operations",
+            "PATCH /api/stock/v1/markets/auto-market/v5/runtime",
             "GET /api/stock/v1/markets/admin/cash-flows",
             "GET /api/stock/v1/markets/admin/flow-overview",
             "GET /api/stock/v1/markets/admin/fund-flow-breakdown",
@@ -141,8 +141,7 @@ class StockBackApiSurfaceContractTest {
             "PATCH /api/stock/v1/markets/auto-market/participants/{userKey}",
             "DELETE /api/stock/v1/markets/auto-market/participants/{userKey}",
             "POST /api/stock/v1/markets/auto-market/participants/{userKey}/cash-adjustments",
-            "POST /api/stock/v1/markets/auto-market/v4/policies/neutral-cutover",
-            "POST /api/stock/v1/markets/auto-market/v4/policies/scheduled",
+            "POST /api/stock/v1/markets/auto-market/v5/policies/scheduled",
             "PATCH /api/stock/v1/markets/auto-market/participants/{userKey}/symbols/{symbol}"
     );
 

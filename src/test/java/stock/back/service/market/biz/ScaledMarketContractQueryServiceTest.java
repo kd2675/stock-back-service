@@ -77,8 +77,8 @@ class ScaledMarketContractQueryServiceTest {
         assertThat(result.activeContract().targetDailyVolume()).isEqualTo(100L);
         assertThat(result.activeContract().population().engineParticipantCount())
                 .isEqualTo(2);
-        assertThat(result.activeContract().population().representedParticipantCount())
-                .isEqualTo(200L);
+        assertThat(result.activeContract().population().targetAutoSubmittedOrderCount())
+                .isEqualTo(20L);
         assertThat(result.activeContract().symbolTargets())
                 .extracting(ScaledMarketOverviewResponse.SymbolTarget::symbol)
                 .containsExactly("TEST001", "TEST002");
@@ -267,12 +267,12 @@ class ScaledMarketContractQueryServiceTest {
                 """
                 insert into stock_auto_participant_population_contract(
                     contract_version, engine_participant_count,
-                    represented_participant_count, population_weight,
+                    target_auto_submitted_order_count,
                     target_auto_participant_aum,
                     target_auto_participant_aum_rate, capital_basis,
                     created_at, updated_at
                 ) values (
-                    1, 2, 200, 100.0000, 36000.00, 0.36000000,
+                    1, 2, 20, 36000.00, 0.36000000,
                     'PRESERVE_BASELINE_AUM_RATE', ?, ?
                 )
                 """,

@@ -19,13 +19,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class AutoParticipantProfileConfigCommandTest {
 
     @Test
-    void from_missingBehaviorModelVersion_defaultsProfileToV4() {
+    void from_missingBehaviorModelVersion_defaultsProfileToV5() {
         AutoParticipantProfileConfigCommand command = AutoParticipantProfileConfigCommand.from(
                 AutoParticipantProfileType.NOISE_TRADER,
                 validRequest()
         );
 
-        assertThat(command.behaviorModelVersion()).isEqualTo(AutoParticipantBehaviorModelVersion.V4);
+        assertThat(command.behaviorModelVersion()).isEqualTo(AutoParticipantBehaviorModelVersion.V5);
     }
 
     @Test

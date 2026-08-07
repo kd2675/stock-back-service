@@ -252,16 +252,16 @@ class AutoParticipantManagementServiceTest {
     }
 
     @Test
-    void upsertAutoParticipant_newParticipant_usesV4ProfileModelAndPreservesSeed() {
-        when(stockAutoParticipantRepository.findById("stock-auto-v4")).thenReturn(Optional.empty());
+    void upsertAutoParticipant_newParticipant_usesV5ProfileModelAndPreservesSeed() {
+        when(stockAutoParticipantRepository.findById("stock-auto-v5")).thenReturn(Optional.empty());
         when(stockAutoParticipantRepository.save(any(StockAutoParticipant.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
-        when(stockAccountRepository.findByUserKey("stock-auto-v4")).thenReturn(Optional.empty());
+        when(stockAccountRepository.findByUserKey("stock-auto-v5")).thenReturn(Optional.empty());
 
         var response = service.upsertAutoParticipant(
-                "stock-auto-v4",
+                "stock-auto-v5",
                 new AutoParticipantRequest(
-                        "V4 참여자",
+                        "V5 참여자",
                         true,
                         "NOISE_TRADER",
                         null,
@@ -273,7 +273,7 @@ class AutoParticipantManagementServiceTest {
                 )
         );
 
-        assertThat(response.behaviorModelVersion()).isEqualTo("V4");
+        assertThat(response.behaviorModelVersion()).isEqualTo("V5");
         assertThat(response.behaviorSeed()).isEqualTo("987654321");
     }
 

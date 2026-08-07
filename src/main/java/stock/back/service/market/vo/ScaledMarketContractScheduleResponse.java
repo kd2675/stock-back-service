@@ -20,8 +20,7 @@ public record ScaledMarketContractScheduleResponse(
         BigDecimal targetMarketCapitalization,
         long targetDailyVolume,
         int engineParticipantCount,
-        long representedParticipantCount,
-        BigDecimal populationWeight,
+        long targetAutoSubmittedOrderCount,
         String scheduleReason,
         String scheduledBy,
         LocalDateTime scheduledAt

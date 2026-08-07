@@ -39,10 +39,10 @@ TRUNCATE TABLE stock_account_cash_flow;
 TRUNCATE TABLE stock_auto_participant_cash_flow_run;
 TRUNCATE TABLE stock_auto_participant_order_budget;
 TRUNCATE TABLE stock_auto_participant_funding_budget;
-TRUNCATE TABLE stock_auto_participant_daily_behavior_state;
-TRUNCATE TABLE stock_auto_participant_v4_runtime_failure;
-TRUNCATE TABLE stock_auto_participant_v4_calibration_symbol_snapshot;
-TRUNCATE TABLE stock_auto_participant_v4_calibration_snapshot;
+TRUNCATE TABLE stock_auto_participant_v5_daily_state;
+TRUNCATE TABLE stock_auto_participant_v5_runtime_failure;
+TRUNCATE TABLE stock_auto_participant_v5_calibration_symbol_snapshot;
+TRUNCATE TABLE stock_auto_participant_v5_calibration_snapshot;
 TRUNCATE TABLE stock_liquidity_daily_state;
 TRUNCATE TABLE stock_underwriting_daily_supply_state;
 TRUNCATE TABLE stock_institution_order_intent;
@@ -71,7 +71,7 @@ TRUNCATE TABLE stock_order_strategy_origin;
 TRUNCATE TABLE stock_order;
 TRUNCATE TABLE stock_market_reference_volume_snapshot;
 TRUNCATE TABLE stock_auto_participant_execution_retry;
-TRUNCATE TABLE stock_auto_participant_order_schedule;
+TRUNCATE TABLE stock_auto_participant_v5_order_schedule;
 
 TRUNCATE TABLE stock_price_tick;
 -- INITIAL_ISSUE is structural provenance for preserved instruments, underwriting

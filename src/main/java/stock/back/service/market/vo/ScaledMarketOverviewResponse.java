@@ -95,8 +95,7 @@ public record ScaledMarketOverviewResponse(
 
     public record Population(
             int engineParticipantCount,
-            long representedParticipantCount,
-            BigDecimal populationWeight,
+            long targetAutoSubmittedOrderCount,
             BigDecimal targetAutoParticipantAum,
             BigDecimal targetAutoParticipantAumRate,
             String capitalBasis
@@ -137,7 +136,7 @@ public record ScaledMarketOverviewResponse(
             boolean dailyVolumeMatched,
             boolean preRebaseSourceContractComplete,
             boolean populationContractPresent,
-            boolean populationCountsMatched,
+            boolean populationContractMatched,
             boolean reconciled
     ) {
     }

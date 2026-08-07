@@ -78,11 +78,11 @@ record AutoParticipantProfileConfigCommand(
                         BigDecimal.valueOf(5)
                 );
         return new AutoParticipantProfileConfigCommand(
-                requireV4(
+                requireV5(
                     enumOrDefault(
                         request.behaviorModelVersion(),
                         AutoParticipantBehaviorModelVersion.class,
-                        AutoParticipantBehaviorModelVersion.V4,
+                        AutoParticipantBehaviorModelVersion.V5,
                         "Behavior model version"
                     )
                 ),
@@ -128,12 +128,12 @@ record AutoParticipantProfileConfigCommand(
         );
     }
 
-    private static AutoParticipantBehaviorModelVersion requireV4(
+    private static AutoParticipantBehaviorModelVersion requireV5(
             AutoParticipantBehaviorModelVersion behaviorModelVersion
     ) {
-        if (behaviorModelVersion != AutoParticipantBehaviorModelVersion.V4) {
+        if (behaviorModelVersion != AutoParticipantBehaviorModelVersion.V5) {
             throw StockException.badRequest(
-                    "Only auto participant behavior model V4 can be configured"
+                    "Only auto participant behavior model V5 can be configured"
             );
         }
         return behaviorModelVersion;

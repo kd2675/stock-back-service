@@ -49,7 +49,7 @@
 - `POST /api/stock/v1/markets/underwriting-contracts/{contractId}/supply/activate` (`ADMIN`, 현재 계약 상태를 유지한 채 다음 안전 개장일 유한·수동 매도 전용 인수재고 공급 활성화를 예약)
 - `POST /api/stock/v1/markets/underwriting-contracts/{contractId}/supply/suspend` (`ADMIN`, 즉시 공급 중단·계약 주문 취소, 제출예산 비환급)
 - `GET /api/stock/v1/markets/system-custody` (`ADMIN`, 탈퇴·발행 대기·잠금 시스템 보관계정의 권장 개수와 실제 잔고)
-- `/api/stock/v1/markets/auto-market/v4/**` (`ADMIN`, V4 운영·런타임·정책 예약·첫 중립 전환)
+- `/api/stock/v1/markets/auto-market/v5/**` (`ADMIN`, V5 운영·런타임·독립 최초 정책 및 완료장 기반 리비전 예약)
 - `GET /api/stock/v1/markets/admin/scaled-market/overview` (`ADMIN`, 1/100 시장 계약과 단계별 대사)
 - `/api/stock/v1/markets/admin/scaled-market/contracts/{contractVersion}/**` (`ADMIN`, 성숙·유동성·주식·가격·역할 용량·역할 재배분 계획 생성과 계약 예약)
 - `/api/stock/v1/markets/admin/scaled-market/*-plans/{planId}[/schedule]` (`ADMIN`, 계획 조회와 다음 안전 개장일 예약)

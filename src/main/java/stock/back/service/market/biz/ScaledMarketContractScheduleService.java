@@ -89,7 +89,7 @@ public class ScaledMarketContractScheduleService {
         requirePopulationReady(population);
         requireShareStructureReady(contractVersion, targets);
         requireNoMarketBlockers(contractVersion);
-        requireV4RuntimeReady(permittedBusinessDate);
+        requireV5RuntimeReady(permittedBusinessDate);
 
         LocalDateTime scheduledAt =
                 simulationClockService.currentSnapshot()
@@ -507,8 +507,7 @@ public class ScaledMarketContractScheduleService {
         return jdbcClient.sql(
                         """
                         select engine_participant_count,
-                               represented_participant_count,
-                               population_weight,
+                               target_auto_submitted_order_count,
                                target_auto_participant_aum
                           from stock_auto_participant_population_contract
                          where contract_version = :contractVersion
@@ -518,8 +517,7 @@ public class ScaledMarketContractScheduleService {
                 .param("contractVersion", contractVersion)
                 .query((rs, rowNum) -> new Population(
                         rs.getInt("engine_participant_count"),
-                        rs.getLong("represented_participant_count"),
-                        rs.getBigDecimal("population_weight"),
+                        rs.getLong("target_auto_submitted_order_count"),
                         rs.getBigDecimal(
                                 "target_auto_participant_aum"
                         )
@@ -541,16 +539,8 @@ public class ScaledMarketContractScheduleService {
                 )
                 .query(Integer.class)
                 .single();
-        BigDecimal represented = BigDecimal.valueOf(
-                population.engineParticipantCount()
-        ).multiply(population.populationWeight());
         if (population.engineParticipantCount() <= 0
-                || population.representedParticipantCount()
-                < population.engineParticipantCount()
-                || population.populationWeight().compareTo(ONE) < 0
-                || represented.compareTo(BigDecimal.valueOf(
-                        population.representedParticipantCount()
-                )) != 0
+                || population.targetAutoSubmittedOrderCount() <= 0L
                 || population.targetAutoParticipantAum().signum() <= 0
                 || enabledParticipants == null
                 || enabledParticipants
@@ -789,7 +779,7 @@ public class ScaledMarketContractScheduleService {
         }
     }
 
-    private void requireV4RuntimeReady(LocalDate effectiveBusinessDate) {
+    private void requireV5RuntimeReady(LocalDate effectiveBusinessDate) {
         List<Policy> policies = jdbcClient.sql(
                         """
                         select behavior_model_version, status,
@@ -810,11 +800,11 @@ public class ScaledMarketContractScheduleService {
                         rs.getBoolean("runtime_enabled")
                 ))
                 .list();
-        long liveV3 = policies.stream()
-                .filter(policy -> "V3".equals(policy.modelVersion()))
+        long liveLegacy = policies.stream()
+                .filter(policy -> !"V5".equals(policy.modelVersion()))
                 .count();
-        long activeV4 = policies.stream()
-                .filter(policy -> "V4".equals(policy.modelVersion()))
+        long activeV5 = policies.stream()
+                .filter(policy -> "V5".equals(policy.modelVersion()))
                 .filter(policy -> "ACTIVE".equals(policy.status()))
                 .filter(Policy::runtimeEnabled)
                 .filter(policy -> policy.effectiveTradeDate() != null)
@@ -822,20 +812,20 @@ public class ScaledMarketContractScheduleService {
                         effectiveBusinessDate
                 ))
                 .count();
-        long dueScheduledV4 = policies.stream()
-                .filter(policy -> "V4".equals(policy.modelVersion()))
+        long dueScheduledV5 = policies.stream()
+                .filter(policy -> "V5".equals(policy.modelVersion()))
                 .filter(policy -> "SCHEDULED".equals(policy.status()))
                 .filter(policy -> policy.effectiveTradeDate() != null)
                 .filter(policy -> !policy.effectiveTradeDate().isAfter(
                         effectiveBusinessDate
                 ))
                 .count();
-        if (liveV3 != 0L
-                || activeV4 != 1L
-                || dueScheduledV4 > 1L) {
+        if (liveLegacy != 0L
+                || activeV5 != 1L
+                || dueScheduledV5 > 1L) {
             throw StockException.conflict(
                     "Scaled-market activation requires one executable "
-                            + "ACTIVE V4 policy and no live V3 policy"
+                            + "ACTIVE V5 policy and no live legacy policy"
             );
         }
     }
@@ -873,8 +863,7 @@ public class ScaledMarketContractScheduleService {
                 contract.targetMarketCapitalization(),
                 contract.targetDailyVolume(),
                 population.engineParticipantCount(),
-                population.representedParticipantCount(),
-                population.populationWeight(),
+                population.targetAutoSubmittedOrderCount(),
                 reason,
                 actor,
                 scheduledAt
@@ -946,8 +935,7 @@ public class ScaledMarketContractScheduleService {
 
     private record Population(
             int engineParticipantCount,
-            long representedParticipantCount,
-            BigDecimal populationWeight,
+            long targetAutoSubmittedOrderCount,
             BigDecimal targetAutoParticipantAum
     ) {
     }

@@ -218,7 +218,7 @@ public class ScaledMarketContractQueryService {
         ScaledMarketOverviewResponse.Population population = jdbcClient.sql(
                         """
                         select engine_participant_count,
-                               represented_participant_count, population_weight,
+                               target_auto_submitted_order_count,
                                target_auto_participant_aum,
                                target_auto_participant_aum_rate, capital_basis
                           from stock_auto_participant_population_contract
@@ -228,8 +228,7 @@ public class ScaledMarketContractQueryService {
                 .param("contractVersion", contract.contractVersion())
                 .query((rs, rowNum) -> new ScaledMarketOverviewResponse.Population(
                         rs.getInt("engine_participant_count"),
-                        rs.getLong("represented_participant_count"),
-                        rs.getBigDecimal("population_weight"),
+                        rs.getLong("target_auto_submitted_order_count"),
                         rs.getBigDecimal("target_auto_participant_aum"),
                         rs.getBigDecimal("target_auto_participant_aum_rate"),
                         rs.getString("capital_basis")
@@ -308,12 +307,11 @@ public class ScaledMarketContractQueryService {
                                 && target.preRebaseReferencePrice() != null
                 );
         boolean populationPresent = population != null;
-        boolean populationCountsMatched = populationPresent
-                && BigDecimal.valueOf(population.engineParticipantCount())
-                        .multiply(population.populationWeight())
-                        .compareTo(BigDecimal.valueOf(
-                                population.representedParticipantCount()
-                        )) == 0;
+        boolean populationContractMatched = populationPresent
+                && population.engineParticipantCount() > 0
+                && population.targetAutoSubmittedOrderCount() > 0L
+                && population.targetAutoParticipantAum().signum() > 0
+                && population.targetAutoParticipantAumRate().signum() > 0;
         boolean reconciled = matureCountMatched
                 && issuedWeightMatched
                 && capWeightMatched
@@ -321,7 +319,7 @@ public class ScaledMarketContractQueryService {
                 && marketCapMatched
                 && dailyVolumeMatched
                 && preRebaseSourceContractComplete
-                && populationCountsMatched;
+                && populationContractMatched;
         return new ScaledMarketOverviewResponse.Reconciliation(
                 targets.size(),
                 matureSymbolCount,
@@ -338,7 +336,7 @@ public class ScaledMarketContractQueryService {
                 dailyVolumeMatched,
                 preRebaseSourceContractComplete,
                 populationPresent,
-                populationCountsMatched,
+                populationContractMatched,
                 reconciled
         );
     }

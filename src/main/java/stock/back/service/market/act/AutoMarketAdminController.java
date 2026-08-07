@@ -28,7 +28,7 @@ import stock.back.service.market.biz.AutoParticipantProfileConfigService;
 import stock.back.service.market.biz.AutoParticipantSymbolConfigQueryService;
 import stock.back.service.market.biz.AutoParticipantSymbolConfigService;
 import stock.back.service.market.biz.AutoParticipantWithdrawalQueryService;
-import stock.back.service.market.biz.AutoParticipantV4OperationsService;
+import stock.back.service.market.biz.AutoParticipantV5OperationsService;
 import stock.back.service.market.biz.InstitutionEmergencyStopService;
 import stock.back.service.market.biz.InstitutionPortfolioCashAdjustmentService;
 import stock.back.service.market.biz.InstitutionPortfolioPolicyControlService;
@@ -65,10 +65,9 @@ import stock.back.service.market.vo.AutoParticipantResponse;
 import stock.back.service.market.vo.AutoParticipantSymbolConfigRequest;
 import stock.back.service.market.vo.AutoParticipantSymbolConfigResponse;
 import stock.back.service.market.vo.AutoParticipantWithdrawalAuditResponse;
-import stock.back.service.market.vo.AutoParticipantV4OperationsResponse;
-import stock.back.service.market.vo.AutoParticipantV4NeutralCutoverRequest;
-import stock.back.service.market.vo.AutoParticipantV4PolicyScheduleRequest;
-import stock.back.service.market.vo.AutoParticipantV4RuntimeRequest;
+import stock.back.service.market.vo.AutoParticipantV5OperationsResponse;
+import stock.back.service.market.vo.AutoParticipantV5PolicyScheduleRequest;
+import stock.back.service.market.vo.AutoParticipantV5RuntimeRequest;
 import stock.back.service.market.vo.InstitutionPortfolioCashAdjustmentRequest;
 import stock.back.service.market.vo.InstitutionPortfolioResponse;
 import stock.back.service.market.vo.InstitutionPortfolioCreateRequest;
@@ -106,7 +105,7 @@ public class AutoMarketAdminController {
     private final AutoParticipantSymbolConfigQueryService autoParticipantSymbolConfigQueryService;
     private final AutoParticipantPerformanceSummaryQueryService autoParticipantPerformanceSummaryQueryService;
     private final AutoParticipantWithdrawalQueryService autoParticipantWithdrawalQueryService;
-    private final AutoParticipantV4OperationsService autoParticipantV4OperationsService;
+    private final AutoParticipantV5OperationsService autoParticipantV5OperationsService;
     private final InstitutionPortfolioQueryService institutionPortfolioQueryService;
     private final InstitutionPortfolioProvisionService institutionPortfolioProvisionService;
     private final InstitutionPortfolioCashAdjustmentService
@@ -417,49 +416,36 @@ public class AutoMarketAdminController {
         return ResponseDataDTO.of(autoParticipantProfileConfigService.updateAutoParticipantProfileConfig(profileType, request));
     }
 
-    @GetMapping("/auto-market/v4/operations")
-    public ResponseDataDTO<AutoParticipantV4OperationsResponse>
-    getAutoParticipantV4Operations() {
-        return ResponseDataDTO.of(autoParticipantV4OperationsService.getOperations());
+    @GetMapping("/auto-market/v5/operations")
+    public ResponseDataDTO<AutoParticipantV5OperationsResponse>
+    getAutoParticipantV5Operations() {
+        return ResponseDataDTO.of(autoParticipantV5OperationsService.getOperations());
     }
 
-    @PatchMapping("/auto-market/v4/runtime")
-    public ResponseDataDTO<AutoParticipantV4OperationsResponse>
-    updateAutoParticipantV4Runtime(
-            @RequestBody AutoParticipantV4RuntimeRequest request,
+    @PatchMapping("/auto-market/v5/runtime")
+    public ResponseDataDTO<AutoParticipantV5OperationsResponse>
+    updateAutoParticipantV5Runtime(
+            @RequestBody AutoParticipantV5RuntimeRequest request,
             UserContext userContext
     ) {
-        autoParticipantV4OperationsService.updateRuntime(
+        autoParticipantV5OperationsService.updateRuntime(
                 request,
                 userContext.getUserKey()
         );
-        return ResponseDataDTO.of(autoParticipantV4OperationsService.getOperations());
+        return ResponseDataDTO.of(autoParticipantV5OperationsService.getOperations());
     }
 
-    @PostMapping("/auto-market/v4/policies/scheduled")
-    public ResponseDataDTO<AutoParticipantV4OperationsResponse>
-    scheduleAutoParticipantV4Policy(
-            @RequestBody AutoParticipantV4PolicyScheduleRequest request,
+    @PostMapping("/auto-market/v5/policies/scheduled")
+    public ResponseDataDTO<AutoParticipantV5OperationsResponse>
+    scheduleAutoParticipantV5Policy(
+            @RequestBody AutoParticipantV5PolicyScheduleRequest request,
             UserContext userContext
     ) {
-        autoParticipantV4OperationsService.schedulePolicy(
+        autoParticipantV5OperationsService.schedulePolicy(
                 request,
                 userContext.getUserKey()
         );
-        return ResponseDataDTO.of(autoParticipantV4OperationsService.getOperations());
-    }
-
-    @PostMapping("/auto-market/v4/policies/neutral-cutover")
-    public ResponseDataDTO<AutoParticipantV4OperationsResponse>
-    scheduleAutoParticipantV4NeutralCutover(
-            @RequestBody AutoParticipantV4NeutralCutoverRequest request,
-            UserContext userContext
-    ) {
-        autoParticipantV4OperationsService.scheduleNeutralCutover(
-                request,
-                userContext.getUserKey()
-        );
-        return ResponseDataDTO.of(autoParticipantV4OperationsService.getOperations());
+        return ResponseDataDTO.of(autoParticipantV5OperationsService.getOperations());
     }
 
     @PatchMapping("/auto-market/configs/{symbol}")

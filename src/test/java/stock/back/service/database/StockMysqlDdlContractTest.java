@@ -200,7 +200,10 @@ class StockMysqlDdlContractTest {
             "TRUNCATE TABLE stock_execution;",
             "TRUNCATE TABLE stock_account_cash_flow;",
             "TRUNCATE TABLE stock_auto_participant_cash_flow_run;",
-            "TRUNCATE TABLE stock_auto_participant_v4_runtime_failure;",
+            "TRUNCATE TABLE stock_auto_participant_v5_daily_state;",
+            "TRUNCATE TABLE stock_auto_participant_v5_runtime_failure;",
+            "TRUNCATE TABLE stock_auto_participant_v5_calibration_symbol_snapshot;",
+            "TRUNCATE TABLE stock_auto_participant_v5_calibration_snapshot;",
             "TRUNCATE TABLE stock_auto_participant_share_return;",
             "TRUNCATE TABLE stock_auto_participant_withdrawal;",
             "TRUNCATE TABLE stock_auto_participant_order_budget;",
@@ -218,7 +221,7 @@ class StockMysqlDdlContractTest {
             "TRUNCATE TABLE stock_price_tick;",
             "TRUNCATE TABLE stock_order;",
             "TRUNCATE TABLE stock_auto_participant_execution_retry;",
-            "TRUNCATE TABLE stock_auto_participant_order_schedule;",
+            "TRUNCATE TABLE stock_auto_participant_v5_order_schedule;",
             "TRUNCATE TABLE portfolio_snapshot;",
             "TRUNCATE TABLE stock_close_open_order_snapshot;",
             "TRUNCATE TABLE stock_close_open_order_summary;",
@@ -245,7 +248,10 @@ class StockMysqlDdlContractTest {
             "TRUNCATE TABLE stock_execution;",
             "TRUNCATE TABLE stock_account_cash_flow;",
             "TRUNCATE TABLE stock_auto_participant_cash_flow_run;",
-            "TRUNCATE TABLE stock_auto_participant_v4_runtime_failure;",
+            "TRUNCATE TABLE stock_auto_participant_v5_daily_state;",
+            "TRUNCATE TABLE stock_auto_participant_v5_runtime_failure;",
+            "TRUNCATE TABLE stock_auto_participant_v5_calibration_symbol_snapshot;",
+            "TRUNCATE TABLE stock_auto_participant_v5_calibration_snapshot;",
             "TRUNCATE TABLE stock_auto_participant_order_budget;",
             "TRUNCATE TABLE stock_auto_participant_funding_budget;",
             "TRUNCATE TABLE stock_underwriting_daily_supply_state;",
@@ -280,7 +286,7 @@ class StockMysqlDdlContractTest {
             "TRUNCATE TABLE stock_scaled_market_liquidity_distribution_plan;",
             "TRUNCATE TABLE stock_order;",
             "TRUNCATE TABLE stock_auto_participant_execution_retry;",
-            "TRUNCATE TABLE stock_auto_participant_order_schedule;",
+            "TRUNCATE TABLE stock_auto_participant_v5_order_schedule;",
             "TRUNCATE TABLE stock_price_tick;",
             "DELETE FROM stock_corporate_action",
             "WHERE action_type <> 'INITIAL_ISSUE';",
@@ -1583,7 +1589,7 @@ class StockMysqlDdlContractTest {
     }
 
     @Test
-    void autoParticipantBehaviorModel_isOwnedByProfileAndDefaultsToV4() throws IOException {
+    void autoParticipantBehaviorModel_v5IsIndependentAndProfileOwned() throws IOException {
         String canonicalDdl = Files.readString(
                 Path.of("src/main/resources/db/ddl/stock_all.sql"),
                 StandardCharsets.UTF_8
@@ -1596,12 +1602,8 @@ class StockMysqlDdlContractTest {
                 Path.of("../stock-batch-service/src/main/resources/db/ddl/stock_auto_participant_profile_behavior_model_alter.sql"),
                 StandardCharsets.UTF_8
         );
-        String v4CutoverDdl = Files.readString(
-                Path.of("src/main/resources/db/ddl/stock_auto_participant_v4_cutover_alter.sql"),
-                StandardCharsets.UTF_8
-        );
-        String v4BatchCutoverDdl = Files.readString(
-                Path.of("../stock-batch-service/src/main/resources/db/ddl/stock_auto_participant_v4_cutover_alter.sql"),
+        String v5FreshStartDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_auto_participant_v5_fresh_start_alter.sql"),
                 StandardCharsets.UTF_8
         );
         String h2Ddl = Files.readString(
@@ -1614,16 +1616,16 @@ class StockMysqlDdlContractTest {
                 .doesNotContain("behavior_model_version");
         assertThat(extractCreateTableBlock(canonicalDdl, "stock_auto_participant_profile_config"))
                 .contains(
-                        "behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V4'",
-                        "behavior_model_version = 'V4'"
+                        "behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V5'",
+                        "behavior_model_version = 'V5'"
                 );
         assertThat(extractCreateTableBlock(h2Ddl, "stock_auto_participant"))
                 .contains("behavior_seed BIGINT")
                 .doesNotContain("behavior_model_version");
         assertThat(extractCreateTableBlock(h2Ddl, "stock_auto_participant_profile_config"))
                 .contains(
-                        "behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V4'",
-                        "behavior_model_version = 'V4'"
+                        "behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V5'",
+                        "behavior_model_version = 'V5'"
                 );
         assertThat(legacyAlterDdl).contains(
                 "ADD COLUMN behavior_model_version VARCHAR(20) NOT NULL DEFAULT ''V3''",
@@ -1633,18 +1635,28 @@ class StockMysqlDdlContractTest {
         );
         assertThat(normalizeSqlBlock(legacyAlterDdl))
                 .isEqualTo(normalizeSqlBlock(legacyBatchAlterDdl));
-        assertThat(v4CutoverDdl).contains(
-                "SET behavior_model_version = 'V4'",
-                "behavior_model_version = 'V4'",
-                "auto_behavior_model_version IN (''V3'', ''V4'')",
-                "DELETE FROM stock_auto_participant_order_schedule",
-                "status = 'RETIRED'",
-                "runtime_enabled = b'0'",
-                "'V4',",
-                "'DRAFT'"
+        assertThat(v5FreshStartDdl).contains(
+                "V5 is a destructive, independent start",
+                "V5 fresh start found incomplete historical V5 order metadata",
+                "DELETE FROM stock_auto_participant_profile_config",
+                "DELETE FROM stock_auto_participant_policy_revision",
+                "DELETE FROM stock_auto_participant_execution_retry",
+                "source_order.auto_behavior_model_version NOT IN ('V3', 'V4')",
+                "DROP TABLE IF EXISTS stock_auto_participant_order_schedule",
+                "DROP TABLE IF EXISTS stock_auto_participant_daily_behavior_state",
+                "behavior_model_version = 'V5'",
+                "target_auto_submitted_order_count = engine_participant_count * 16",
+                "DROP COLUMN represented_participant_count",
+                "DROP COLUMN population_weight",
+                "ADD CONSTRAINT chk_stock_order_v5_auto_metadata",
+                "CREATE TABLE stock_auto_participant_v5_daily_state",
+                "CREATE TABLE stock_auto_participant_v5_order_schedule"
+        ).doesNotContain(
+                "INSERT INTO stock_auto_participant_policy_revision",
+                "INSERT INTO stock_auto_participant_profile_config",
+                "INSERT INTO stock_auto_participant_v5_daily_state",
+                "INSERT INTO stock_auto_participant_v5_order_schedule"
         );
-        assertThat(normalizeSqlBlock(v4CutoverDdl))
-                .isEqualTo(normalizeSqlBlock(v4BatchCutoverDdl));
         assertThat(canonicalDdl).doesNotContain(
                 "behavior_evaluation_mode",
                 "chk_stock_auto_participant_behavior_rollout_pair",
@@ -1663,7 +1675,7 @@ class StockMysqlDdlContractTest {
     }
 
     @Test
-    void v4CalibrationSnapshots_areBoundedImmutablePostCloseReadModels()
+    void v5CalibrationSnapshots_auditOneToOneOrderAndQuantityBands()
             throws IOException {
         String canonicalDdl = Files.readString(
                 Path.of("src/main/resources/db/ddl/stock_all.sql"),
@@ -1679,14 +1691,7 @@ class StockMysqlDdlContractTest {
         String migration = Files.readString(
                 Path.of(
                         "src/main/resources/db/ddl/"
-                                + "stock_auto_participant_v4_calibration_snapshot_alter.sql"
-                ),
-                StandardCharsets.UTF_8
-        );
-        String runtimeFailureMigration = Files.readString(
-                Path.of(
-                        "src/main/resources/db/ddl/"
-                                + "stock_auto_participant_v4_runtime_failure_alter.sql"
+                                + "stock_auto_participant_v5_fresh_start_alter.sql"
                 ),
                 StandardCharsets.UTF_8
         );
@@ -1694,7 +1699,7 @@ class StockMysqlDdlContractTest {
         for (String ddl : List.of(canonicalDdl, h2Ddl)) {
             assertThat(extractCreateTableBlock(
                     ddl,
-                    "stock_auto_participant_v4_runtime_failure"
+                    "stock_auto_participant_v5_runtime_failure"
             )).contains(
                     "simulation_trade_date DATE NOT NULL",
                     "failed_at",
@@ -1705,20 +1710,28 @@ class StockMysqlDdlContractTest {
             );
             assertThat(extractCreateTableBlock(
                     ddl,
-                    "stock_auto_participant_v4_calibration_snapshot"
+                    "stock_auto_participant_v5_calibration_snapshot"
             )).contains(
                     "close_run_id BIGINT NOT NULL",
                     "target_daily_volume BIGINT NOT NULL",
                     "observed_daily_volume BIGINT NOT NULL",
                     "active_participant_count INT NOT NULL",
                     "participant_identity_mismatch_count INT NOT NULL",
+                    "auto_quantity_target_lower BIGINT NOT NULL",
+                    "auto_quantity_target_upper BIGINT NOT NULL",
+                    "auto_submitted_quantity BIGINT NOT NULL",
+                    "auto_executed_gross_quantity BIGINT NOT NULL",
+                    "target_auto_submitted_order_count BIGINT NOT NULL",
+                    "auto_submitted_order_count_lower BIGINT NOT NULL",
+                    "auto_submitted_order_count_upper BIGINT NOT NULL",
+                    "auto_submitting_participant_count INT NOT NULL",
                     "basis_order_contract_violation_count BIGINT NOT NULL",
                     "next_revision_allowed",
                     "blocker_codes VARCHAR(2000) NOT NULL"
             );
             assertThat(extractCreateTableBlock(
                     ddl,
-                    "stock_auto_participant_v4_calibration_symbol_snapshot"
+                    "stock_auto_participant_v5_calibration_symbol_snapshot"
             )).contains(
                     "PRIMARY KEY (close_run_id, symbol)",
                     "target_issued_shares BIGINT NOT NULL",
@@ -1729,37 +1742,24 @@ class StockMysqlDdlContractTest {
                     "share_structure_matched"
             );
             assertThat(ddl).contains(
-                    "idx_stock_auto_v4_runtime_failure_date",
-                    "uk_stock_auto_v4_calibration_date",
-                    "idx_stock_auto_v4_calibration_basis",
-                    "idx_stock_auto_v4_calibration_symbol"
+                    "idx_stock_auto_v5_runtime_failure_date",
+                    "uk_stock_auto_v5_calibration_date",
+                    "idx_stock_auto_v5_calibration_basis",
+                    "idx_stock_auto_v5_calibration_symbol"
             );
         }
         assertThat(firstExecutableSqlLine(migration))
                 .isEqualTo("USE STOCK_SERVICE;");
         assertThat(migration).contains(
-                "Immutable completed-day V4 calibration read model",
-                "CREATE TABLE IF NOT EXISTS "
-                        + "stock_auto_participant_v4_calibration_snapshot",
-                "CREATE TABLE IF NOT EXISTS "
-                        + "stock_auto_participant_v4_calibration_symbol_snapshot",
-                "v4_calibration_add_active_participant_count_sql",
-                "v4_calibration_add_participant_mismatch_count_sql",
-                "idx_stock_auto_v4_calibration_basis",
-                "idx_stock_auto_v4_calibration_symbol"
+                "CREATE TABLE stock_auto_participant_v5_calibration_snapshot",
+                "CREATE TABLE stock_auto_participant_v5_calibration_symbol_snapshot",
+                "auto_submission_band_status",
+                "auto_execution_band_status",
+                "auto_order_count_band_status",
+                "idx_stock_auto_v5_calibration_basis",
+                "idx_stock_auto_v5_calibration_symbol"
         );
         assertThat(migration).doesNotContain(
-                "UPDATE stock_order",
-                "DELETE FROM stock_order"
-        );
-        assertThat(firstExecutableSqlLine(runtimeFailureMigration))
-                .isEqualTo("USE STOCK_SERVICE;");
-        assertThat(runtimeFailureMigration).contains(
-                "Durable V4 runtime-failure ledger",
-                "CREATE TABLE IF NOT EXISTS "
-                        + "stock_auto_participant_v4_runtime_failure",
-                "idx_stock_auto_v4_runtime_failure_date"
-        ).doesNotContain(
                 "UPDATE stock_order",
                 "DELETE FROM stock_order"
         );
@@ -2623,47 +2623,6 @@ class StockMysqlDdlContractTest {
                 "c.position_side = 'SELL_ONLY'",
                 "source_holding.quantity - transition.seed_inventory_quantity"
         );
-    }
-
-    @Test
-    void autoParticipantV4ValidationReport_isReadOnlyAndUsesBoundedLedgerRanges() throws IOException {
-        String reportSql = Files.readString(
-                Path.of("src/main/resources/db/maintenance/stock_auto_participant_v4_validation_report.sql"),
-                StandardCharsets.UTF_8
-        );
-        String executableSql = reportSql.lines()
-                .filter(line -> !line.trim().startsWith("--"))
-                .reduce((left, right) -> left + "\n" + right)
-                .orElse("");
-
-        assertThat(firstExecutableSqlLine(reportSql)).isEqualTo("USE STOCK_SERVICE;");
-        assertThat(reportSql).contains(AUTO_PARTICIPANT_PROFILE_TYPES.toArray(String[]::new));
-        assertThat(reportSql).contains(
-                "stock_order.created_at >=",
-                "stock_order.created_at <",
-                "PROFILE_CONTRACT",
-                "PARTICIPANT_MODEL_EXPORT",
-                "V4_POLICY_REVISION",
-                "V4_DAILY_BEHAVIOR",
-                "V4_CALIBRATION",
-                "V4_RUNTIME_FAILURE",
-                "PROFILE_ORDER_CONTRACT",
-                "ROLE_METADATA_VIOLATION",
-                "ORDER_CANARY",
-                "FUNDING_RECONCILIATION",
-                "stock_auto_participant_v4_calibration_snapshot",
-                "stock_auto_participant_v4_runtime_failure",
-                "behavior_model_version",
-                "account.participant_category = 'AUTO_PARTICIPANT'",
-                "account.participant_category <> 'AUTO_PARTICIPANT'"
-        );
-        assertThat(reportSql).doesNotContain(
-                "behavior_evaluation_mode",
-                "stock_auto_profile_decision_day_summary"
-        );
-        assertThat(Pattern.compile(
-                "(?im)^\\s*(INSERT|UPDATE|DELETE|ALTER|CREATE|DROP|TRUNCATE|CALL)\\b"
-        ).matcher(executableSql).find()).isFalse();
     }
 
     private String readStockAllSql() throws IOException {

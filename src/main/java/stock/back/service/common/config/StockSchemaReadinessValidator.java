@@ -148,21 +148,31 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             )),
             Map.entry("stock_auto_participant_population_contract", Set.of(
                     "contract_version", "engine_participant_count",
-                    "represented_participant_count", "population_weight",
+                    "target_auto_submitted_order_count",
                     "target_auto_participant_aum", "target_auto_participant_aum_rate",
                     "capital_basis", "created_at", "updated_at"
             )),
-            Map.entry("stock_auto_participant_v4_runtime_failure", Set.of(
+            Map.entry("stock_auto_participant_v5_runtime_failure", Set.of(
                     "simulation_trade_date", "failed_at", "failure_stage",
                     "failure_class", "error_message", "created_at"
             )),
-            Map.entry("stock_auto_participant_v4_calibration_snapshot", Set.of(
+            Map.entry("stock_auto_participant_v5_calibration_snapshot", Set.of(
                     "close_run_id", "simulation_trade_date", "contract_version",
                     "policy_version", "target_symbol_count", "observed_symbol_count",
                     "active_participant_count",
                     "participant_identity_mismatch_count",
                     "target_daily_volume", "observed_daily_volume",
                     "observed_daily_turnover",
+                    "auto_quantity_target_lower", "auto_quantity_target_upper",
+                    "auto_submitted_quantity", "auto_submission_band_status",
+                    "auto_executed_buy_quantity", "auto_executed_sell_quantity",
+                    "auto_executed_gross_quantity", "auto_execution_band_status",
+                    "target_auto_submitted_order_count",
+                    "auto_submitted_order_count_lower",
+                    "auto_submitted_order_count_upper",
+                    "auto_order_count_band_status",
+                    "auto_submitting_participant_count",
+                    "auto_cancelled_remaining_quantity",
                     "target_institution_gross_participation_rate",
                     "minimum_institution_buy_participation_rate",
                     "minimum_institution_sell_participation_rate",
@@ -179,7 +189,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "next_revision_allowed",
                     "blocker_codes", "created_at", "updated_at"
             )),
-            Map.entry("stock_auto_participant_v4_calibration_symbol_snapshot", Set.of(
+            Map.entry("stock_auto_participant_v5_calibration_symbol_snapshot", Set.of(
                     "close_run_id", "symbol", "calibration_priority",
                     "target_issued_shares", "observed_issued_shares",
                     "target_daily_volume", "observed_daily_volume",
@@ -565,7 +575,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_portfolio_snapshot_return_contract", Set.of(
                     "defined", "undefined_zero_contribution", "undefined_negative_contribution", "legacy_unverified"
             )),
-            Map.entry("chk_stock_auto_profile_behavior_model", Set.of("v4")),
+            Map.entry("chk_stock_auto_profile_behavior_model", Set.of("v5")),
             Map.entry("chk_stock_auto_participant_profile_type", AUTO_PARTICIPANT_PROFILE_CHECK_TOKENS),
             Map.entry("chk_stock_auto_profile_config_type", AUTO_PARTICIPANT_PROFILE_CHECK_TOKENS),
             Map.entry("chk_stock_auto_profile_decision_frequency", Set.of("decision_frequency_multiplier")),
@@ -578,33 +588,39 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_auto_behavior_event_sequence", Set.of("event_sequence")),
             Map.entry("chk_stock_auto_behavior_fatigue", Set.of("fatigue_score")),
             Map.entry("chk_stock_auto_behavior_submission", Set.of(
-                    "submitted_order_count", "submitted_notional",
-                    "submitted_rare_large_order_count"
+                    "submitted_order_count", "submitted_notional"
             )),
             Map.entry("chk_stock_auto_behavior_observed", Set.of(
                     "observed_submission_count", "observed_submission_notional",
-                    "observed_rare_large_order_count", "observed_execution_count",
+                    "observed_execution_count",
                     "observed_execution_notional", "observed_cancel_count",
                     "observed_cancel_load"
             )),
             Map.entry("chk_stock_auto_behavior_feedback_cursor", Set.of(
                     "observed_submission_count", "submitted_order_count",
-                    "observed_submission_notional", "submitted_notional",
-                    "observed_rare_large_order_count", "submitted_rare_large_order_count"
+                    "observed_submission_notional", "submitted_notional"
             )),
             Map.entry("chk_stock_auto_behavior_optimistic_version", Set.of("optimistic_version")),
-            Map.entry("chk_stock_auto_v4_runtime_failure_identity", Set.of(
+            Map.entry("chk_stock_auto_v5_runtime_failure_identity", Set.of(
                     "failure_stage", "failure_class", "error_message"
             )),
             Map.entry("chk_stock_order_funding_budget_type", Set.of("payday", "dividend")),
             Map.entry("chk_stock_order_cancel_reason", Set.of(
                     "ttl_expired", "reprice", "admin_cancelled",
                     "participant_withdrawal", "session_close", "policy_change",
-                    "risk_reduction", "role_suspended", "post_only_would_take"
+                    "risk_reduction", "role_suspended", "post_only_would_take",
+                    "profile_ttl_expired", "profile_objective_reprice",
+                    "profile_partial_fill", "profile_price_drift",
+                    "profile_reconsideration"
             )),
-            Map.entry("chk_stock_order_auto_behavior_model", Set.of("v3", "v4")),
-            Map.entry("chk_stock_auto_policy_model", Set.of("v3", "v4", "retired")),
-            Map.entry("chk_stock_auto_order_schedule_model", Set.of("v4")),
+            Map.entry("chk_stock_order_auto_behavior_model", Set.of("v3", "v4", "v5")),
+            Map.entry("chk_stock_order_v5_auto_metadata", Set.of(
+                    "auto_participant", "auto_profile_type", "auto_policy_version",
+                    "auto_behavior_event_sequence", "auto_decision_trace",
+                    "decision_urgency", "v5"
+            )),
+            Map.entry("chk_stock_auto_policy_model", Set.of("v5")),
+            Map.entry("chk_stock_auto_order_schedule_model", Set.of("v5")),
             Map.entry("chk_stock_order_auto_policy_version", Set.of("auto_policy_version")),
             Map.entry("chk_stock_order_auto_event_sequence", Set.of("auto_behavior_event_sequence")),
             Map.entry("chk_stock_order_decision_urgency", Set.of(
@@ -863,7 +879,10 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_order_cancel_reason", Set.of(
                     "ttl_expired", "reprice", "admin_cancelled",
                     "participant_withdrawal", "session_close", "policy_change",
-                    "risk_reduction", "role_suspended", "post_only_would_take"
+                    "risk_reduction", "role_suspended", "post_only_would_take",
+                    "profile_ttl_expired", "profile_objective_reprice",
+                    "profile_partial_fill", "profile_price_drift",
+                    "profile_reconsideration"
             )),
             Map.entry("chk_stock_market_reference_volume_source", Set.of(
                     "float_fallback", "completed_20_day_adv",
@@ -877,10 +896,10 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_auto_share_return_reason", Set.of(
                     "issue_underwriter_return", "auto_participant_withdrawal_custody"
             )),
-            Map.entry("chk_stock_auto_profile_behavior_model", Set.of("v4")),
-            Map.entry("chk_stock_order_auto_behavior_model", Set.of("v3", "v4")),
-            Map.entry("chk_stock_auto_policy_model", Set.of("v3", "v4", "retired")),
-            Map.entry("chk_stock_auto_order_schedule_model", Set.of("v4")),
+            Map.entry("chk_stock_auto_profile_behavior_model", Set.of("v5")),
+            Map.entry("chk_stock_order_auto_behavior_model", Set.of("v3", "v4", "v5")),
+            Map.entry("chk_stock_auto_policy_model", Set.of("v5")),
+            Map.entry("chk_stock_auto_order_schedule_model", Set.of("v5")),
             Map.entry("chk_stock_auto_profile_pricing_mode", Set.of("directional", "passive_post_only")),
             Map.entry("chk_stock_auto_profile_inventory_mode", Set.of("signal_driven"))
     );
@@ -922,15 +941,15 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "uk_stock_scaled_symbol_maturity_target",
                     "idx_stock_scaled_symbol_maturity_symbol"
             )),
-            Map.entry("stock_auto_participant_v4_calibration_snapshot", Set.of(
-                    "uk_stock_auto_v4_calibration_date",
-                    "idx_stock_auto_v4_calibration_basis"
+            Map.entry("stock_auto_participant_v5_calibration_snapshot", Set.of(
+                    "uk_stock_auto_v5_calibration_date",
+                    "idx_stock_auto_v5_calibration_basis"
             )),
-            Map.entry("stock_auto_participant_v4_runtime_failure", Set.of(
-                    "idx_stock_auto_v4_runtime_failure_date"
+            Map.entry("stock_auto_participant_v5_runtime_failure", Set.of(
+                    "idx_stock_auto_v5_runtime_failure_date"
             )),
-            Map.entry("stock_auto_participant_v4_calibration_symbol_snapshot", Set.of(
-                    "idx_stock_auto_v4_calibration_symbol"
+            Map.entry("stock_auto_participant_v5_calibration_symbol_snapshot", Set.of(
+                    "idx_stock_auto_v5_calibration_symbol"
             )),
             Map.entry("stock_scaled_market_rebase_plan", Set.of(
                     "idx_stock_scaled_rebase_plan_contract",
@@ -1133,7 +1152,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
     public StockSchemaReadinessValidator(
             @Qualifier("pubMasterDatasource") DataSource dataSource,
             ObjectProvider<BuildProperties> buildPropertiesProvider,
-            @Value("${STOCK_SCHEMA_VERSION:2026-07-31-auto-participant-v4-cutover}") String schemaVersion
+            @Value("${STOCK_SCHEMA_VERSION:2026-07-31-auto-participant-v5-cutover}") String schemaVersion
     ) {
         this.dataSource = dataSource;
         this.buildPropertiesProvider = buildPropertiesProvider;
@@ -1486,7 +1505,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
         ));
         requirements.put("stock_auto_participant_population_contract", Set.of(
                 "contract_version", "engine_participant_count",
-                "represented_participant_count", "population_weight",
+                "target_auto_submitted_order_count",
                 "target_auto_participant_aum", "target_auto_participant_aum_rate",
                 "capital_basis", "created_at", "updated_at"
         ));
@@ -1717,27 +1736,26 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "runtime_change_reason", "runtime_changed_by", "runtime_changed_at",
                 "policy_json", "created_by", "created_at", "activated_at", "retired_at"
         ));
-        requirements.put("stock_auto_participant_daily_behavior_state", Set.of(
+        requirements.put("stock_auto_participant_v5_daily_state", Set.of(
                 "simulation_trade_date", "account_id", "user_key", "profile_type",
                 "policy_version", "participant_config_version", "activity_state", "activity_session",
                 "daily_seed", "event_sequence", "fatigue_score", "fatigue_updated_at",
-                "submitted_order_count", "submitted_notional", "submitted_rare_large_order_count",
+                "submitted_order_count", "submitted_notional",
                 "observed_submission_count", "observed_submission_notional",
-                "observed_rare_large_order_count", "observed_execution_count",
+                "observed_execution_count",
                 "observed_execution_notional", "observed_cancel_count", "observed_cancel_load",
                 "last_attention_at",
                 "last_decision_at", "last_order_at", "last_result_reason", "last_hold_reason",
                 "optimistic_version", "created_at", "updated_at"
         ));
-        requirements.put("stock_auto_participant_v4_runtime_failure", Set.of(
+        requirements.put("stock_auto_participant_v5_runtime_failure", Set.of(
                 "id", "simulation_trade_date", "failed_at", "failure_stage",
                 "profile_type", "failure_class", "error_message", "created_at"
         ));
-        requirements.put("stock_auto_participant_v4_calibration_snapshot", Set.of(
+        requirements.put("stock_auto_participant_v5_calibration_snapshot", Set.of(
                 "close_run_id", "simulation_trade_date", "contract_version",
                 "policy_version", "target_symbol_count", "observed_symbol_count",
-                "engine_participant_count", "represented_participant_count",
-                "population_weight", "observed_participant_state_count",
+                "engine_participant_count", "observed_participant_state_count",
                 "active_participant_count",
                 "participant_identity_mismatch_count",
                 "target_daily_volume", "observed_daily_volume", "daily_volume_gap",
@@ -1747,6 +1765,16 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "market_submitted_order_count", "market_cancelled_order_count",
                 "session_close_cancelled_order_count",
                 "auto_submitted_order_count", "auto_cancelled_order_count",
+                "auto_quantity_target_lower", "auto_quantity_target_upper",
+                "auto_submitted_quantity", "auto_submission_band_status",
+                "auto_executed_buy_quantity", "auto_executed_sell_quantity",
+                "auto_executed_gross_quantity", "auto_execution_band_status",
+                "target_auto_submitted_order_count",
+                "auto_submitted_order_count_lower",
+                "auto_submitted_order_count_upper",
+                "auto_order_count_band_status",
+                "auto_submitting_participant_count",
+                "auto_cancelled_remaining_quantity",
                 "basis_order_contract_violation_count",
                 "target_institution_gross_participation_rate",
                 "minimum_institution_buy_participation_rate",
@@ -1766,7 +1794,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "blocker_codes", "created_at", "updated_at"
         ));
         requirements.put(
-                "stock_auto_participant_v4_calibration_symbol_snapshot",
+                "stock_auto_participant_v5_calibration_symbol_snapshot",
                 Set.of(
                         "close_run_id", "symbol", "calibration_priority",
                         "target_issued_shares", "observed_issued_shares",
@@ -1780,7 +1808,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                         "share_structure_matched", "created_at"
                 )
         );
-        requirements.put("stock_auto_participant_order_schedule", Set.of(
+        requirements.put("stock_auto_participant_v5_order_schedule", Set.of(
                 "account_id", "user_key", "profile_type", "behavior_model_version",
                 "simulation_trade_date", "next_attention_at", "next_profile_evaluation_at",
                 "next_execution_retry_at", "next_run_at",

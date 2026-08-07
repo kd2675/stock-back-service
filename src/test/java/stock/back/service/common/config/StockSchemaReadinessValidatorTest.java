@@ -239,7 +239,7 @@ class StockSchemaReadinessValidatorTest {
                 "alter table stock_order drop constraint chk_stock_order_auto_policy_version"
         );
         jdbcTemplate.execute(
-                "alter table stock_auto_participant_daily_behavior_state "
+                "alter table stock_auto_participant_v5_daily_state "
                         + "drop constraint chk_stock_auto_behavior_optimistic_version"
         );
         @SuppressWarnings("unchecked")
@@ -267,7 +267,7 @@ class StockSchemaReadinessValidatorTest {
         new ResourceDatabasePopulator(new FileSystemResource(batchH2Ddl())).execute(dataSource);
         new JdbcTemplate(dataSource).execute(
                 """
-                alter table stock_auto_participant_daily_behavior_state
+                alter table stock_auto_participant_v5_daily_state
                   add constraint chk_stock_auto_behavior_values check (
                     policy_version > 0
                     and participant_config_version > 0

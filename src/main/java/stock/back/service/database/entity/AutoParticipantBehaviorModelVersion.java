@@ -1,5 +1,5 @@
 package stock.back.service.database.entity;
 
 public enum AutoParticipantBehaviorModelVersion {
-    V4
+    V5
 }

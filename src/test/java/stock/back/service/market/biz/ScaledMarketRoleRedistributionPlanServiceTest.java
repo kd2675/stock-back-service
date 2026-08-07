@@ -367,12 +367,12 @@ class ScaledMarketRoleRedistributionPlanServiceTest {
                 """
                 insert into stock_auto_participant_population_contract(
                     contract_version, engine_participant_count,
-                    represented_participant_count, population_weight,
+                    target_auto_submitted_order_count,
                     target_auto_participant_aum,
                     target_auto_participant_aum_rate,
                     capital_basis, created_at, updated_at
                 ) values (
-                    ?, 2, 200, 100.0000,
+                    ?, 2, 32,
                     5000.00, 0.25000000,
                     'PRESERVE_BASELINE_AUM_RATE', ?, ?
                 )
