@@ -183,7 +183,8 @@ ALTER TABLE stock_auto_participant_profile_config
     behavior_model_version = 'V5'
   );
 
--- 150 accounts are real accounts. There is no represented population or
+-- 150 accounts are 150 real participants. Each account's capital and behavior
+-- belong to that participant alone; there is no represented population or
 -- quantity multiplier. Sixteen submitted orders per account is the neutral
 -- daily audit target; the code-defined V5 cap of 32 gives the full 50%-200% band.
 ALTER TABLE stock_auto_participant_population_contract
