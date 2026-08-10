@@ -1606,6 +1606,10 @@ class StockMysqlDdlContractTest {
                 Path.of("src/main/resources/db/ddl/stock_auto_participant_v5_fresh_start_alter.sql"),
                 StandardCharsets.UTF_8
         );
+        String v5CodeModelDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_auto_participant_v5_code_model_alter.sql"),
+                StandardCharsets.UTF_8
+        );
         String h2Ddl = Files.readString(
                 Path.of("../stock-batch-service/src/main/resources/db/ddl/stock_h2.sql"),
                 StandardCharsets.UTF_8
@@ -1627,6 +1631,16 @@ class StockMysqlDdlContractTest {
                         "behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V5'",
                         "behavior_model_version = 'V5'"
                 );
+        assertThat(extractCreateTableBlock(canonicalDdl, "stock_order"))
+                .contains(
+                        "CONSTRAINT chk_stock_order_v5_auto_metadata",
+                        "origin_type IS NOT NULL"
+                );
+        assertThat(extractCreateTableBlock(h2Ddl, "stock_order"))
+                .contains(
+                        "CONSTRAINT chk_stock_order_v5_auto_metadata",
+                        "origin_type IS NOT NULL"
+                );
         assertThat(legacyAlterDdl).contains(
                 "ADD COLUMN behavior_model_version VARCHAR(20) NOT NULL DEFAULT ''V3''",
                 "UPDATE stock_auto_participant_profile_config",
@@ -1639,7 +1653,7 @@ class StockMysqlDdlContractTest {
                 "V5 is a destructive, independent start",
                 "V5 fresh start found incomplete historical V5 order metadata",
                 "DELETE FROM stock_auto_participant_profile_config",
-                "DELETE FROM stock_auto_participant_policy_revision",
+                "DROP TABLE IF EXISTS stock_auto_participant_policy_revision",
                 "DELETE FROM stock_auto_participant_execution_retry",
                 "source_order.auto_behavior_model_version NOT IN ('V3', 'V4')",
                 "DROP TABLE IF EXISTS stock_auto_participant_order_schedule",
@@ -1649,6 +1663,7 @@ class StockMysqlDdlContractTest {
                 "DROP COLUMN represented_participant_count",
                 "DROP COLUMN population_weight",
                 "ADD CONSTRAINT chk_stock_order_v5_auto_metadata",
+                "origin_type IS NOT NULL",
                 "CREATE TABLE stock_auto_participant_v5_daily_state",
                 "CREATE TABLE stock_auto_participant_v5_order_schedule"
         ).doesNotContain(
@@ -1656,6 +1671,29 @@ class StockMysqlDdlContractTest {
                 "INSERT INTO stock_auto_participant_profile_config",
                 "INSERT INTO stock_auto_participant_v5_daily_state",
                 "INSERT INTO stock_auto_participant_v5_order_schedule"
+        );
+        assertThat(canonicalDdl).doesNotContain(
+                "CREATE TABLE IF NOT EXISTS stock_auto_participant_policy_revision"
+        );
+        assertThat(h2Ddl).doesNotContain(
+                "CREATE TABLE IF NOT EXISTS stock_auto_participant_policy_revision"
+        );
+        assertThat(v5CodeModelDdl).contains(
+                "V5 is the deployed behavior-model version",
+                "RENAME COLUMN policy_version TO model_version",
+                "RENAME COLUMN next_revision_allowed TO calibration_passed",
+                "SET auto_policy_version = 5",
+                "auto_behavior_model_version = 'V5'",
+                "V5 code-model migration found invalid V5 order metadata",
+                "origin_type IS NULL",
+                "origin_type IS NOT NULL",
+                "table_constraint.enforced = 'YES'",
+                "DROP TABLE IF EXISTS stock_auto_participant_policy_revision",
+                "CHECK (model_version = 5)"
+        ).doesNotContain(
+                "INSERT INTO stock_auto_participant_policy_revision",
+                "effective_trade_date",
+                "runtime_enabled"
         );
         assertThat(canonicalDdl).doesNotContain(
                 "behavior_evaluation_mode",
@@ -1713,6 +1751,7 @@ class StockMysqlDdlContractTest {
                     "stock_auto_participant_v5_calibration_snapshot"
             )).contains(
                     "close_run_id BIGINT NOT NULL",
+                    "model_version BIGINT NOT NULL",
                     "target_daily_volume BIGINT NOT NULL",
                     "observed_daily_volume BIGINT NOT NULL",
                     "active_participant_count INT NOT NULL",
@@ -1726,7 +1765,7 @@ class StockMysqlDdlContractTest {
                     "auto_submitted_order_count_upper BIGINT NOT NULL",
                     "auto_submitting_participant_count INT NOT NULL",
                     "basis_order_contract_violation_count BIGINT NOT NULL",
-                    "next_revision_allowed",
+                    "calibration_passed",
                     "blocker_codes VARCHAR(2000) NOT NULL"
             );
             assertThat(extractCreateTableBlock(

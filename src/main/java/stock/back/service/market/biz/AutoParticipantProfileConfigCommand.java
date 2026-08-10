@@ -1,7 +1,6 @@
 package stock.back.service.market.biz;
 
 import stock.back.service.database.entity.AutoParticipantProfileType;
-import stock.back.service.database.entity.AutoParticipantBehaviorModelVersion;
 import stock.back.service.database.entity.AutoParticipantProfileExitMode;
 import stock.back.service.database.entity.AutoParticipantProfileInventoryMode;
 import stock.back.service.database.entity.AutoParticipantProfilePricingMode;
@@ -12,7 +11,6 @@ import stock.back.service.market.vo.AutoParticipantProfileConfigRequest;
 import java.math.BigDecimal;
 
 record AutoParticipantProfileConfigCommand(
-        AutoParticipantBehaviorModelVersion behaviorModelVersion,
         BigDecimal newsWeight,
         BigDecimal momentumWeight,
         BigDecimal contrarianWeight,
@@ -76,16 +74,8 @@ record AutoParticipantProfileConfigCommand(
                         "Orders per decision multiplier",
                         BigDecimal.ZERO,
                         BigDecimal.valueOf(5)
-                );
+        );
         return new AutoParticipantProfileConfigCommand(
-                requireV5(
-                    enumOrDefault(
-                        request.behaviorModelVersion(),
-                        AutoParticipantBehaviorModelVersion.class,
-                        AutoParticipantBehaviorModelVersion.V5,
-                        "Behavior model version"
-                    )
-                ),
                 NumericRangePolicy.requireBigDecimal(request.newsWeight(), "News weight", BigDecimal.ZERO, BigDecimal.ONE),
                 NumericRangePolicy.requireBigDecimal(request.momentumWeight(), "Momentum weight", BigDecimal.ZERO, BigDecimal.ONE),
                 NumericRangePolicy.requireBigDecimal(request.contrarianWeight(), "Contrarian weight", BigDecimal.ZERO, BigDecimal.ONE),
@@ -128,19 +118,8 @@ record AutoParticipantProfileConfigCommand(
         );
     }
 
-    private static AutoParticipantBehaviorModelVersion requireV5(
-            AutoParticipantBehaviorModelVersion behaviorModelVersion
-    ) {
-        if (behaviorModelVersion != AutoParticipantBehaviorModelVersion.V5) {
-            throw StockException.badRequest(
-                    "Only auto participant behavior model V5 can be configured"
-            );
-        }
-        return behaviorModelVersion;
-    }
-
     StockAutoParticipantProfileConfig create(AutoParticipantProfileType profileType) {
-        StockAutoParticipantProfileConfig config = StockAutoParticipantProfileConfig.create(
+        return StockAutoParticipantProfileConfig.create(
                 profileType,
                 newsWeight,
                 momentumWeight,
@@ -169,12 +148,9 @@ record AutoParticipantProfileConfigCommand(
                 fundingPolicy.recurringDepositIntervalValue(),
                 fundingPolicy.recurringDepositIntervalUnit()
         );
-        config.updateBehaviorModelVersion(behaviorModelVersion);
-        return config;
     }
 
     void applyTo(StockAutoParticipantProfileConfig config) {
-        config.updateBehaviorModelVersion(behaviorModelVersion);
         config.update(
                 newsWeight,
                 momentumWeight,

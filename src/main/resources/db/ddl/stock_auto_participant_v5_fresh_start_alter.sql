@@ -108,6 +108,7 @@ BEGIN
        OR origin_type <> 'AUTO_PARTICIPANT'
        OR auto_profile_type IS NULL
        OR auto_policy_version IS NULL
+       OR auto_policy_version <> 5
        OR auto_behavior_event_sequence IS NULL
        OR auto_decision_trace IS NULL
        OR auto_decision_trace = ''
@@ -170,7 +171,7 @@ DROP TABLE IF EXISTS stock_auto_participant_daily_behavior_state;
 DELETE FROM stock_auto_participant_execution_retry;
 
 DELETE FROM stock_auto_participant_profile_config;
-DELETE FROM stock_auto_participant_policy_revision;
+DROP TABLE IF EXISTS stock_auto_participant_policy_revision;
 
 CALL stock_drop_checks_containing(
   'stock_auto_participant_profile_config',
@@ -182,19 +183,9 @@ ALTER TABLE stock_auto_participant_profile_config
     behavior_model_version = 'V5'
   );
 
-CALL stock_drop_checks_containing(
-  'stock_auto_participant_policy_revision',
-  'behavior_model_version'
-);
-ALTER TABLE stock_auto_participant_policy_revision
-  ALTER COLUMN behavior_model_version SET DEFAULT 'V5',
-  ADD CONSTRAINT chk_stock_auto_policy_model CHECK (
-    behavior_model_version = 'V5'
-  );
-
 -- 150 accounts are real accounts. There is no represented population or
 -- quantity multiplier. Sixteen submitted orders per account is the neutral
--- daily audit target; the V5 policy cap of 32 gives the full 50%-200% band.
+-- daily audit target; the code-defined V5 cap of 32 gives the full 50%-200% band.
 ALTER TABLE stock_auto_participant_population_contract
   ADD COLUMN target_auto_submitted_order_count BIGINT NULL
     AFTER engine_participant_count;
@@ -234,9 +225,11 @@ ALTER TABLE stock_order
     auto_behavior_model_version IS NULL
     OR auto_behavior_model_version <> 'V5'
     OR (
-      origin_type = 'AUTO_PARTICIPANT'
+      origin_type IS NOT NULL
+      AND origin_type = 'AUTO_PARTICIPANT'
       AND auto_profile_type IS NOT NULL
       AND auto_policy_version IS NOT NULL
+      AND auto_policy_version = 5
       AND auto_behavior_event_sequence IS NOT NULL
       AND auto_decision_trace IS NOT NULL
       AND auto_decision_trace <> ''
@@ -261,7 +254,7 @@ CREATE TABLE stock_auto_participant_v5_daily_state (
   account_id BIGINT NOT NULL,
   user_key VARCHAR(64) NOT NULL,
   profile_type VARCHAR(40) NOT NULL,
-  policy_version BIGINT NOT NULL,
+  model_version BIGINT NOT NULL,
   participant_config_version BIGINT NOT NULL,
   activity_state VARCHAR(20) NOT NULL,
   activity_session VARCHAR(20) NOT NULL,
@@ -287,9 +280,9 @@ CREATE TABLE stock_auto_participant_v5_daily_state (
   updated_at DATETIME NOT NULL,
   PRIMARY KEY (simulation_trade_date, account_id),
   KEY idx_stock_auto_behavior_account_date (account_id, simulation_trade_date),
-  KEY idx_stock_auto_behavior_policy_date (policy_version, simulation_trade_date, account_id),
+  KEY idx_stock_auto_behavior_model_date (model_version, simulation_trade_date, account_id),
   KEY idx_stock_auto_behavior_state_date (activity_state, simulation_trade_date, account_id),
-  CONSTRAINT chk_stock_auto_behavior_policy_version CHECK (policy_version > 0),
+  CONSTRAINT chk_stock_auto_behavior_model_version CHECK (model_version = 5),
   CONSTRAINT chk_stock_auto_behavior_config_version CHECK (participant_config_version > 0),
   CONSTRAINT chk_stock_auto_behavior_activity_state CHECK (
     activity_state IN ('OFFLINE', 'LOW', 'NORMAL', 'HIGH')
@@ -339,7 +332,7 @@ CREATE TABLE stock_auto_participant_v5_calibration_snapshot (
   close_run_id BIGINT NOT NULL,
   simulation_trade_date DATE NOT NULL,
   contract_version BIGINT NOT NULL,
-  policy_version BIGINT NOT NULL,
+  model_version BIGINT NOT NULL,
   target_symbol_count INT NOT NULL,
   observed_symbol_count INT NOT NULL,
   engine_participant_count INT NOT NULL,
@@ -391,19 +384,19 @@ CREATE TABLE stock_auto_participant_v5_calibration_snapshot (
   institution_participation_observed BIT NOT NULL DEFAULT b'0',
   reference_capacity_mismatch_count INT NOT NULL,
   share_structure_mismatch_count INT NOT NULL,
-  next_revision_allowed BIT NOT NULL,
+  calibration_passed BIT NOT NULL,
   blocker_codes VARCHAR(2000) NOT NULL,
   created_at DATETIME NOT NULL,
   updated_at DATETIME NOT NULL,
   PRIMARY KEY (close_run_id),
   UNIQUE KEY uk_stock_auto_v5_calibration_date (
-    simulation_trade_date, contract_version, policy_version
+    simulation_trade_date, contract_version, model_version
   ),
   KEY idx_stock_auto_v5_calibration_basis (
-    contract_version, policy_version, simulation_trade_date, close_run_id
+    contract_version, model_version, simulation_trade_date, close_run_id
   ),
   CONSTRAINT chk_stock_auto_v5_calibration_identity CHECK (
-    close_run_id > 0 AND contract_version > 0 AND policy_version > 0
+    close_run_id > 0 AND contract_version > 0 AND model_version = 5
   ),
   CONSTRAINT chk_stock_auto_v5_calibration_counts CHECK (
     target_symbol_count > 0
@@ -566,7 +559,7 @@ CREATE TABLE stock_auto_participant_v5_order_schedule (
 );
 
 SELECT
-  (SELECT COUNT(*) FROM stock_auto_participant_policy_revision) AS live_policy_count,
+  5 AS behavior_model_version,
   (SELECT COUNT(*) FROM stock_auto_participant_profile_config) AS profile_override_count,
   (SELECT COUNT(*) FROM stock_auto_participant_v5_daily_state) AS v5_state_count,
   (SELECT COUNT(*) FROM stock_auto_participant_v5_order_schedule) AS v5_schedule_count,

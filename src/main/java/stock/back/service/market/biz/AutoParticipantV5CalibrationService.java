@@ -25,36 +25,27 @@ public class AutoParticipantV5CalibrationService {
 
     public AutoParticipantV5OperationsResponse.CalibrationReadiness evaluate(
             LocalDate tradeDate,
-            Long activePolicyVersion,
-            LocalDate policyEffectiveDate,
-            boolean runtimeEnabled
+            Long codeModelVersion
     ) {
         ActiveContract contract = findActiveContract(tradeDate);
         List<String> blockers = new ArrayList<>();
         if (contract == null) {
             blockers.add("SCALED_MARKET_CONTRACT_INACTIVE");
-            return response(null, activePolicyVersion, null, blockers, List.of());
+            return response(null, codeModelVersion, null, blockers, List.of());
         }
-        if (activePolicyVersion == null || activePolicyVersion <= 0L) {
-            blockers.add("V5_ACTIVE_POLICY_MISSING");
-            return response(contract, activePolicyVersion, null, blockers, List.of());
+        if (codeModelVersion == null || codeModelVersion != 5L) {
+            blockers.add("V5_CODE_MODEL_MISMATCH");
+            return response(contract, codeModelVersion, null, blockers, List.of());
         }
-        if (!runtimeEnabled) {
-            blockers.add("V5_RUNTIME_DISABLED");
-        }
-        LocalDate observationStart = laterOf(
-                contract.effectiveBusinessDate(),
-                policyEffectiveDate
-        );
         Snapshot snapshot = findLatestSnapshot(
                 contract.contractVersion(),
-                activePolicyVersion,
-                observationStart,
+                codeModelVersion,
+                contract.effectiveBusinessDate(),
                 tradeDate
         );
         if (snapshot == null) {
             blockers.add("V5_COMPLETED_CALIBRATION_SNAPSHOT_MISSING");
-            return response(contract, activePolicyVersion, null, blockers, List.of());
+            return response(contract, codeModelVersion, null, blockers, List.of());
         }
         blockers.addAll(parseBlockers(snapshot.blockerCodes()));
         if (snapshot.engineParticipantCount() != contract.participantCount()) {
@@ -74,7 +65,7 @@ public class AutoParticipantV5CalibrationService {
         }
         return response(
                 contract,
-                activePolicyVersion,
+                codeModelVersion,
                 snapshot,
                 blockers.stream().distinct().toList(),
                 symbols
@@ -140,14 +131,14 @@ public class AutoParticipantV5CalibrationService {
 
     private Snapshot findLatestSnapshot(
             long contractVersion,
-            long policyVersion,
+            long modelVersion,
             LocalDate observationStart,
             LocalDate throughDate
     ) {
         return jdbcClient.sql(
                         """
                         select close_run_id, simulation_trade_date,
-                               contract_version, policy_version,
+                               contract_version, model_version,
                                target_symbol_count, observed_symbol_count,
                                engine_participant_count,
                                observed_participant_state_count,
@@ -193,10 +184,10 @@ public class AutoParticipantV5CalibrationService {
                                institution_buy_minimum_attained,
                                institution_sell_minimum_attained,
                                institution_participation_observed,
-                               next_revision_allowed, blocker_codes
+                               calibration_passed, blocker_codes
                           from stock_auto_participant_v5_calibration_snapshot
                          where contract_version = :contractVersion
-                           and policy_version = :policyVersion
+                           and model_version = :modelVersion
                            and simulation_trade_date >= :observationStart
                            and simulation_trade_date <= :throughDate
                          order by simulation_trade_date desc, close_run_id desc
@@ -204,13 +195,13 @@ public class AutoParticipantV5CalibrationService {
                         """
                 )
                 .param("contractVersion", contractVersion)
-                .param("policyVersion", policyVersion)
+                .param("modelVersion", modelVersion)
                 .param("observationStart", observationStart)
                 .param("throughDate", throughDate)
                 .query((rs, rowNum) -> new Snapshot(
                         rs.getLong("close_run_id"),
                         rs.getObject("simulation_trade_date", LocalDate.class),
-                        rs.getLong("policy_version"),
+                        rs.getLong("model_version"),
                         rs.getInt("target_symbol_count"),
                         rs.getInt("observed_symbol_count"),
                         rs.getInt("engine_participant_count"),
@@ -260,7 +251,7 @@ public class AutoParticipantV5CalibrationService {
                         rs.getBoolean("institution_buy_minimum_attained"),
                         rs.getBoolean("institution_sell_minimum_attained"),
                         rs.getBoolean("institution_participation_observed"),
-                        rs.getBoolean("next_revision_allowed"),
+                        rs.getBoolean("calibration_passed"),
                         rs.getString("blocker_codes")
                 ))
                 .optional()
@@ -330,7 +321,7 @@ public class AutoParticipantV5CalibrationService {
 
     private AutoParticipantV5OperationsResponse.CalibrationReadiness response(
             ActiveContract contract,
-            Long activePolicyVersion,
+            Long codeModelVersion,
             Snapshot snapshot,
             List<String> blockers,
             List<AutoParticipantV5OperationsResponse.SymbolCalibrationOutcome> symbols
@@ -340,7 +331,7 @@ public class AutoParticipantV5CalibrationService {
         return new AutoParticipantV5OperationsResponse.CalibrationReadiness(
                 contract != null,
                 contract == null ? null : contract.contractVersion(),
-                activePolicyVersion,
+                codeModelVersion,
                 available ? snapshot.closeRunId() : null,
                 available ? snapshot.businessDate() : null,
                 available ? snapshot.targetSymbolCount() : contract == null ? 0 : contract.targetSymbolCount(),
@@ -349,7 +340,7 @@ public class AutoParticipantV5CalibrationService {
                 available ? snapshot.observedParticipantStateCount() : 0,
                 available ? snapshot.activeParticipantCount() : 0,
                 available ? snapshot.participantIdentityMismatchCount() : 0,
-                available ? snapshot.policyVersion() : null,
+                available ? snapshot.modelVersion() : null,
                 available ? snapshot.targetDailyVolume() : contract == null ? 0L : contract.targetDailyVolume(),
                 available ? snapshot.observedDailyVolume() : 0L,
                 available ? snapshot.dailyVolumeGap() : contract == null ? 0L : contract.targetDailyVolume(),
@@ -393,7 +384,7 @@ public class AutoParticipantV5CalibrationService {
                 available && snapshot.institutionBuyMinimumAttained(),
                 available && snapshot.institutionSellMinimumAttained(),
                 available && snapshot.institutionParticipationObserved(),
-                available && snapshot.nextRevisionAllowed() && distinctBlockers.isEmpty(),
+                available && snapshot.calibrationPassed() && distinctBlockers.isEmpty(),
                 distinctBlockers,
                 List.copyOf(symbols)
         );
@@ -408,13 +399,6 @@ public class AutoParticipantV5CalibrationService {
                 .filter(value -> !value.isEmpty())
                 .distinct()
                 .toList();
-    }
-
-    private LocalDate laterOf(LocalDate left, LocalDate right) {
-        if (left == null) {
-            return right == null ? LocalDate.of(1970, 1, 1) : right;
-        }
-        return right == null || left.isAfter(right) ? left : right;
     }
 
     private long halfUp(long value) {
@@ -439,7 +423,7 @@ public class AutoParticipantV5CalibrationService {
     private record Snapshot(
             long closeRunId,
             LocalDate businessDate,
-            long policyVersion,
+            long modelVersion,
             int targetSymbolCount,
             int observedSymbolCount,
             int engineParticipantCount,
@@ -489,7 +473,7 @@ public class AutoParticipantV5CalibrationService {
             boolean institutionBuyMinimumAttained,
             boolean institutionSellMinimumAttained,
             boolean institutionParticipationObserved,
-            boolean nextRevisionAllowed,
+            boolean calibrationPassed,
             String blockerCodes
     ) {
     }

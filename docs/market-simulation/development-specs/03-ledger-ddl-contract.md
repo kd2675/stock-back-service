@@ -4,7 +4,7 @@
 
 stock 운영 MySQL business DDL의 canonical source는 `stock-back-service/src/main/resources/db/ddl/stock_all.sql`이다. batch의 `stock_h2.sql`은 테스트용 복제본이며, 공유 컬럼·CHECK·인덱스 계약을 MySQL 정의와 맞춰야 한다.
 
-기존 운영 DB의 V5 독립 전환은 `stock_auto_participant_v5_fresh_start_alter.sql` 한 파일로 수행한다. 이 파일은 구 행동 정책·상태·예약·캘리브레이션을 복사하지 않는다.
+기존 운영 DB의 V5 독립 전환은 `stock_auto_participant_v5_fresh_start_alter.sql`로 수행한다. 이미 fresh-start를 적용한 운영 DB에서 DB 정책 리비전 개념만 제거할 때는 `stock_auto_participant_v5_code_model_alter.sql`을 이어서 적용한다. 두 파일 모두 주문 수량·체결·보유·현금 금액을 재작성하지 않는다.
 
 ## 핵심 원장
 
@@ -16,12 +16,11 @@ stock 운영 MySQL business DDL의 canonical source는 `stock-back-service/src/m
 - `stock_order_book_instrument`, `stock_order_book_market_config`: 주문장 종목과 시장 상태.
 - `stock_auto_market_config`: 자동장 종목별 수량·TTL·압력 설정.
 - `stock_auto_participant`: 실제 자동 참여자. 참여자 1명은 실제 계좌 1개와 대응한다.
-- `stock_auto_participant_policy_revision`: V5 정책 JSON과 활성화 일정.
 - `stock_auto_participant_profile_config`: V5 프로필별 설정.
 - `stock_auto_participant_v5_daily_state`: 거래일별 계정 행동, 이벤트 순번, 제출·체결·취소 누계.
 - `stock_auto_participant_v5_order_schedule`: 계정별 다음 의사결정 시각과 lease.
 - `stock_auto_participant_v5_runtime_failure`: worker transaction 밖에 보존하는 장중 실패 감사.
-- `stock_auto_participant_v5_calibration_snapshot`: 완료장 정책·계정 identity·전체 시장·자동참여자 범위 대사.
+- `stock_auto_participant_v5_calibration_snapshot`: 완료장 모델·계정 identity·전체 시장·자동참여자 범위 대사.
 - `stock_auto_participant_v5_calibration_symbol_snapshot`: 완료장 종목별 주식수·거래량·거래대금 대사.
 - `stock_scaled_market_contract`: 1/100 구조, 실제 실행계정 수, 자동 주문수 목표.
 - `stock_corporate_action`, `stock_corporate_action_entitlement`: 기업행사와 권리·청약 원장.
@@ -29,18 +28,20 @@ stock 운영 MySQL business DDL의 canonical source는 `stock-back-service/src/m
 
 ## V5 스키마 불변식
 
-- `stock_auto_participant_profile_config.behavior_model_version`과 `stock_auto_participant_policy_revision.behavior_model_version`은 V5만 허용한다.
+- `stock_auto_participant_profile_config.behavior_model_version`은 V5만 허용한다.
+- 프로필 운영값 쓰기 API는 행동모델 버전을 입력받지 않으며 새 행의 V5 표식은 엔티티 코드가 기록한다.
+- V5 실행값은 `AutoParticipantV5ModelParameters.codeDefined()`의 불변 코드값이며 정책 JSON·활성화 일정 테이블을 두지 않는다.
 - V5 일일 상태와 주문 스케줄은 새로 빈 상태에서 시작한다.
 - `represented_participant_count`와 `population_weight` 컬럼은 존재하지 않는다.
 - `stock_scaled_market_contract.engine_participant_count`는 실제 활성 자동 참여자 계정 수와 같아야 한다.
 - `target_auto_submitted_order_count`는 양수이며 현재 150계정 기준 2,400건이다.
 - 과거 `stock_order.auto_behavior_model_version` 값은 감사 이력이라 변경하지 않는다. 라이브 reader는 V5 주문만 읽는다.
-- 정책·주문·일일 상태의 policy version과 event sequence는 양수 또는 계약이 허용하는 명시적 NULL만 가진다.
+- V5 주문의 기존 `auto_policy_version` 값과 일일 상태·intent·캘리브레이션의 `model_version`은 숫자 모델 표식 `5`로 정규화한다. DB 정책 개정이나 활성화 순번으로 사용하지 않는다.
 - 제출수량·체결수량·취소잔량은 음수가 될 수 없고 체결·취소 누계는 제출수량을 초과할 수 없다.
 - AUTO 총 체결 참여량은 BUY 체결수량과 SELL 체결수량의 합으로 저장한다.
 - 시장 거래량은 BUY 합계, SELL 합계, `(BUY + SELL) / 2`가 서로 같아야 한다.
 - 캘리브레이션의 제출수량·총 체결 참여량·제출 주문수 50%~200% band 상태는 원시 숫자와 함께 저장한다.
-- 같은 close run 재집계와 같은 일자·계약·정책의 정정 close run은 이전 header/symbol basis를 한 트랜잭션에서 교체한다.
+- 같은 close run 재집계와 같은 일자·계약·모델의 정정 close run은 이전 header/symbol basis를 한 트랜잭션에서 교체한다.
 
 ## 전환 fail-close 조건
 
@@ -54,7 +55,7 @@ V5 fresh-start ALTER는 다음 중 하나라도 만족하지 않으면 중단한
 - 실제 활성 참여자 계정 수가 계약의 `engine_participant_count`와 다르다.
 - V5 테이블이 이미 있어 재적용 여부가 불분명하다.
 
-ALTER는 이전 자동행동 설정과 정책을 삭제하고 V5-only CHECK를 다시 만든 뒤 빈 V5 원장을 생성한다. 최초 정책은 migration이 seed하지 않으며 관리자 API에서 별도로 예약한다.
+ALTER는 이전 자동행동 정책 테이블을 삭제하고 V5-only CHECK를 다시 만든 뒤 빈 V5 원장을 생성한다. batch PRE_OPEN은 정책을 생성하거나 활성화하지 않고 `AutoParticipantV5ModelParameters.codeDefined()`로 날짜별 상태·스케줄만 준비한다.
 종결된 V3/V4 주문에 연결된 실행 재시도 잔여는 런타임 상태로 삭제하지만 원본 `stock_order`는 수정하지 않는다.
 
 ## 공통 DB 불변식

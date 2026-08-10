@@ -7,27 +7,17 @@ import java.util.List;
 
 public record AutoParticipantV5OperationsResponse(
         LocalDate simulationTradeDate,
-        List<PolicyRevision> policies,
+        CodeModel codeModel,
         DailySummary dailySummary,
         List<DailyAccountState> accountStates,
         long profileOrderContractViolationCount,
         CalibrationReadiness calibrationReadiness
 ) {
 
-    public record PolicyRevision(
-            long policyVersion,
+    public record CodeModel(
             String behaviorModelVersion,
-            String status,
-            LocalDate effectiveTradeDate,
-            boolean runtimeEnabled,
-            String policyJson,
-            String createdBy,
-            LocalDateTime createdAt,
-            LocalDateTime activatedAt,
-            LocalDateTime retiredAt,
-            String runtimeChangeReason,
-            String runtimeChangedBy,
-            LocalDateTime runtimeChangedAt
+            long modelVersion,
+            String configurationSource
     ) {
     }
 
@@ -49,7 +39,7 @@ public record AutoParticipantV5OperationsResponse(
             long accountId,
             String userKey,
             String profileType,
-            long policyVersion,
+            long modelVersion,
             String activityState,
             String activitySession,
             long eventSequence,
@@ -74,7 +64,7 @@ public record AutoParticipantV5OperationsResponse(
     public record CalibrationReadiness(
             boolean scaledMarketContractActive,
             Long contractVersion,
-            Long activePolicyVersion,
+            Long codeModelVersion,
             Long basisCloseRunId,
             LocalDate basisBusinessDate,
             int targetSymbolCount,
@@ -83,7 +73,7 @@ public record AutoParticipantV5OperationsResponse(
             int observedParticipantStateCount,
             int activeParticipantCount,
             int participantIdentityMismatchCount,
-            Long observedPolicyVersion,
+            Long observedModelVersion,
             long targetDailyVolume,
             long observedDailyVolume,
             long dailyVolumeGap,
@@ -127,7 +117,7 @@ public record AutoParticipantV5OperationsResponse(
             boolean institutionBuyMinimumAttained,
             boolean institutionSellMinimumAttained,
             boolean institutionParticipationObserved,
-            boolean nextRevisionAllowed,
+            boolean calibrationPassed,
             List<String> blockers,
             List<SymbolCalibrationOutcome> symbols
     ) {

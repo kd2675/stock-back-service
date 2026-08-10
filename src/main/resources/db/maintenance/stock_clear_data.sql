@@ -91,7 +91,6 @@ TRUNCATE TABLE stock_auto_participant_symbol_config;
 TRUNCATE TABLE stock_auto_market_config;
 TRUNCATE TABLE stock_auto_participant_event_profile_config;
 TRUNCATE TABLE stock_auto_participant_profile_config;
-TRUNCATE TABLE stock_auto_participant_policy_revision;
 TRUNCATE TABLE stock_auto_participant;
 TRUNCATE TABLE stock_market_policy_version;
 TRUNCATE TABLE stock_market_participant_account;

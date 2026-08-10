@@ -40,6 +40,18 @@ import stock.back.service.database.entity.AutoParticipantProfileType;
 @Slf4j
 public class StockSchemaReadinessValidator implements SmartInitializingSingleton {
 
+    static final String MYSQL_ENFORCED_CHECK_CLAUSES_SQL = """
+            select check_constraint.constraint_name,
+                   check_constraint.check_clause
+              from information_schema.check_constraints check_constraint
+              join information_schema.table_constraints table_constraint
+                on table_constraint.constraint_schema = check_constraint.constraint_schema
+               and table_constraint.constraint_name = check_constraint.constraint_name
+               and table_constraint.constraint_type = 'CHECK'
+               and table_constraint.enforced = 'YES'
+             where check_constraint.constraint_schema = database()
+            """;
+
     private static final Pattern CHECK_LITERAL_PATTERN =
             Pattern.compile("'((?:''|[^'])*)'");
     private static final Set<String> AUTO_PARTICIPANT_PROFILE_CHECK_TOKENS =
@@ -52,7 +64,8 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
     );
     private static final Set<String> FORBIDDEN_LEGACY_TABLES = Set.of(
             "stock_auto_profile_decision_day_summary",
-            "stock_listing_auto_account_config"
+            "stock_listing_auto_account_config",
+            "stock_auto_participant_policy_revision"
     );
     private static final Set<String> FORBIDDEN_LEGACY_CHECKS = Set.of(
             "chk_stock_auto_participant_behavior_evaluation",
@@ -82,9 +95,6 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "behavior_model_version",
                     "decision_frequency_multiplier", "orders_per_decision_multiplier",
                     "pricing_mode", "exit_mode", "inventory_mode"
-            )),
-            Map.entry("stock_auto_participant_policy_revision", Set.of(
-                    "behavior_model_version"
             )),
             Map.entry("stock_auto_participant_position_state", Set.of(
                     "position_opened_business_date", "holding_trading_days", "average_down_rounds",
@@ -158,7 +168,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             )),
             Map.entry("stock_auto_participant_v5_calibration_snapshot", Set.of(
                     "close_run_id", "simulation_trade_date", "contract_version",
-                    "policy_version", "target_symbol_count", "observed_symbol_count",
+                    "model_version", "target_symbol_count", "observed_symbol_count",
                     "active_participant_count",
                     "participant_identity_mismatch_count",
                     "target_daily_volume", "observed_daily_volume",
@@ -186,7 +196,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "institution_buy_minimum_attained",
                     "institution_sell_minimum_attained",
                     "institution_participation_observed",
-                    "next_revision_allowed",
+                    "calibration_passed",
                     "blocker_codes", "created_at", "updated_at"
             )),
             Map.entry("stock_auto_participant_v5_calibration_symbol_snapshot", Set.of(
@@ -583,7 +593,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_auto_profile_pricing_mode", Set.of("directional", "passive_post_only")),
             Map.entry("chk_stock_auto_profile_exit_mode", Set.of("signal_driven", "take_profit_first", "hold_losses")),
             Map.entry("chk_stock_auto_profile_inventory_mode", Set.of("signal_driven")),
-            Map.entry("chk_stock_auto_behavior_policy_version", Set.of("policy_version")),
+            Map.entry("chk_stock_auto_behavior_model_version", Set.of("model_version", "5")),
             Map.entry("chk_stock_auto_behavior_config_version", Set.of("participant_config_version")),
             Map.entry("chk_stock_auto_behavior_event_sequence", Set.of("event_sequence")),
             Map.entry("chk_stock_auto_behavior_fatigue", Set.of("fatigue_score")),
@@ -617,9 +627,8 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_order_v5_auto_metadata", Set.of(
                     "auto_participant", "auto_profile_type", "auto_policy_version",
                     "auto_behavior_event_sequence", "auto_decision_trace",
-                    "decision_urgency", "v5"
+                    "decision_urgency", "v5", "5"
             )),
-            Map.entry("chk_stock_auto_policy_model", Set.of("v5")),
             Map.entry("chk_stock_auto_order_schedule_model", Set.of("v5")),
             Map.entry("chk_stock_order_auto_policy_version", Set.of("auto_policy_version")),
             Map.entry("chk_stock_order_auto_event_sequence", Set.of("auto_behavior_event_sequence")),
@@ -644,6 +653,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "active_child_order_id", "active_child_quantity",
                     "active_child_filled_quantity"
             )),
+            Map.entry("chk_stock_auto_intent_model_version", Set.of("model_version", "5")),
             Map.entry("chk_stock_order_strategy_origin_type", Set.of(
                     "institutional_investor", "liquidity_provider", "issue_underwriter"
             )),
@@ -858,6 +868,9 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_post_close_cycle_eod_contract", Set.of("eod_contract_version")),
             Map.entry("chk_stock_post_close_phase_attempt_eod_contract", Set.of("eod_contract_version"))
     );
+    private static final Map<String, Set<String>> REQUIRED_CANONICAL_CHECK_FRAGMENTS = Map.of(
+            "chk_stock_order_v5_auto_metadata", Set.of("origin_typeisnotnull")
+    );
     private static final Map<String, Set<String>> REQUIRED_EXACT_CHECK_LITERALS = Map.ofEntries(
             Map.entry("chk_stock_account_participant_category", Set.of(
                     "manual_participant", "auto_participant", "institutional_investor",
@@ -898,7 +911,6 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             )),
             Map.entry("chk_stock_auto_profile_behavior_model", Set.of("v5")),
             Map.entry("chk_stock_order_auto_behavior_model", Set.of("v3", "v4", "v5")),
-            Map.entry("chk_stock_auto_policy_model", Set.of("v5")),
             Map.entry("chk_stock_auto_order_schedule_model", Set.of("v5")),
             Map.entry("chk_stock_auto_profile_pricing_mode", Set.of("directional", "passive_post_only")),
             Map.entry("chk_stock_auto_profile_inventory_mode", Set.of("signal_driven"))
@@ -1243,6 +1255,23 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     }
                 }
             }
+            for (Map.Entry<String, Set<String>> requirement
+                    : REQUIRED_CANONICAL_CHECK_FRAGMENTS.entrySet()) {
+                String checkClause = checkClauses.get(normalize(requirement.getKey()));
+                if (checkClause == null) {
+                    continue;
+                }
+                String canonicalClause = canonicalCheckClause(checkClause);
+                for (String requiredFragment : requirement.getValue()) {
+                    if (!canonicalClause.contains(requiredFragment)) {
+                        missing.add(
+                                requirement.getKey()
+                                        + " CHECK fragment "
+                                        + requiredFragment
+                        );
+                    }
+                }
+            }
             for (Map.Entry<String, Set<String>> requirement : REQUIRED_EXACT_CHECK_LITERALS.entrySet()) {
                 String checkClause = checkClauses.get(normalize(requirement.getKey()));
                 if (checkClause == null) {
@@ -1345,11 +1374,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
         boolean mysql = normalizedProductName.contains("mysql");
         boolean h2 = normalizedProductName.contains("h2");
         String sql = mysql
-                ? """
-                  select constraint_name, check_clause
-                   from information_schema.check_constraints
-                   where constraint_schema = database()
-                  """
+                ? MYSQL_ENFORCED_CHECK_CLAUSES_SQL
                 : h2
                 ? """
                   select "CONSTRAINT_NAME", "CHECK_CLAUSE"
@@ -1387,6 +1412,13 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
 
     private static String normalize(String value) {
         return value == null ? "" : value.toLowerCase(Locale.ROOT);
+    }
+
+    private static String canonicalCheckClause(String value) {
+        return normalize(value)
+                .replace("`", "")
+                .replace("\"", "")
+                .replaceAll("\\s+", "");
     }
 
     private String firstNonBlank(String... candidates) {
@@ -1730,15 +1762,9 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "tradable_shares", "source", "completed_history_days",
                 "calculated_at", "created_at", "updated_at"
         ));
-        requirements.put("stock_auto_participant_policy_revision", Set.of(
-                "policy_version", "behavior_model_version",
-                "status", "effective_trade_date", "runtime_enabled",
-                "runtime_change_reason", "runtime_changed_by", "runtime_changed_at",
-                "policy_json", "created_by", "created_at", "activated_at", "retired_at"
-        ));
         requirements.put("stock_auto_participant_v5_daily_state", Set.of(
                 "simulation_trade_date", "account_id", "user_key", "profile_type",
-                "policy_version", "participant_config_version", "activity_state", "activity_session",
+                "model_version", "participant_config_version", "activity_state", "activity_session",
                 "daily_seed", "event_sequence", "fatigue_score", "fatigue_updated_at",
                 "submitted_order_count", "submitted_notional",
                 "observed_submission_count", "observed_submission_notional",
@@ -1754,7 +1780,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
         ));
         requirements.put("stock_auto_participant_v5_calibration_snapshot", Set.of(
                 "close_run_id", "simulation_trade_date", "contract_version",
-                "policy_version", "target_symbol_count", "observed_symbol_count",
+                "model_version", "target_symbol_count", "observed_symbol_count",
                 "engine_participant_count", "observed_participant_state_count",
                 "active_participant_count",
                 "participant_identity_mismatch_count",
@@ -1790,7 +1816,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "institution_sell_minimum_attained",
                 "institution_participation_observed",
                 "reference_capacity_mismatch_count",
-                "share_structure_mismatch_count", "next_revision_allowed",
+                "share_structure_mismatch_count", "calibration_passed",
                 "blocker_codes", "created_at", "updated_at"
         ));
         requirements.put(
@@ -1824,7 +1850,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "target_quantity", "filled_quantity", "open_quantity", "remaining_quantity",
                 "active_child_order_id", "active_child_quantity",
                 "active_child_filled_quantity", "deadline_at", "status",
-                "policy_version", "behavior_event_sequence", "superseded_by",
+                "model_version", "behavior_event_sequence", "superseded_by",
                 "optimistic_version", "created_at", "updated_at"
         ));
         requirements.put("stock_institution_portfolio", Set.of(

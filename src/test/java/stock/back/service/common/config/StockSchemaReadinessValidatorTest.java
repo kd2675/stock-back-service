@@ -19,6 +19,16 @@ import static org.mockito.Mockito.mock;
 class StockSchemaReadinessValidatorTest {
 
     @Test
+    void mysqlCheckClauseQuery_disabledChecks_excludesThemFromReadiness() {
+        assertThat(StockSchemaReadinessValidator.MYSQL_ENFORCED_CHECK_CLAUSES_SQL)
+                .contains(
+                        "information_schema.table_constraints",
+                        "table_constraint.constraint_type = 'CHECK'",
+                        "table_constraint.enforced = 'YES'"
+                );
+    }
+
+    @Test
     void run_completeCanonicalH2Schema_passesAllEodRequirements() {
         DriverManagerDataSource dataSource = new DriverManagerDataSource(
                 "jdbc:h2:mem:back_schema_readiness_complete;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=false",
@@ -257,6 +267,51 @@ class StockSchemaReadinessValidatorTest {
     }
 
     @Test
+    void run_nullableV5OrderOriginCheck_failsBeforeApiAcceptsRequests() {
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+                "jdbc:h2:mem:back_schema_readiness_nullable_v5_origin;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=false",
+                "sa",
+                ""
+        );
+        dataSource.setDriverClassName("org.h2.Driver");
+        new ResourceDatabasePopulator(new FileSystemResource(batchH2Ddl())).execute(dataSource);
+        JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
+        jdbcTemplate.execute(
+                "alter table stock_order drop constraint chk_stock_order_v5_auto_metadata"
+        );
+        jdbcTemplate.execute(
+                """
+                alter table stock_order
+                  add constraint chk_stock_order_v5_auto_metadata check (
+                    auto_behavior_model_version is null
+                    or auto_behavior_model_version <> 'V5'
+                    or (
+                      origin_type = 'AUTO_PARTICIPANT'
+                      and auto_profile_type is not null
+                      and auto_policy_version = 5
+                      and auto_behavior_event_sequence is not null
+                      and auto_decision_trace is not null
+                      and decision_urgency is not null
+                    )
+                  )
+                """
+        );
+        @SuppressWarnings("unchecked")
+        ObjectProvider<BuildProperties> buildPropertiesProvider = mock(ObjectProvider.class);
+        StockSchemaReadinessValidator validator = new StockSchemaReadinessValidator(
+                dataSource,
+                buildPropertiesProvider,
+                "2026-08-07-v5-code-model"
+        );
+
+        assertThatThrownBy(() -> validator.run(null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(
+                        "chk_stock_order_v5_auto_metadata CHECK fragment origin_typeisnotnull"
+                );
+    }
+
+    @Test
     void run_combinedAutoBehaviorCheck_failsBeforeApiAcceptsRequests() {
         DriverManagerDataSource dataSource = new DriverManagerDataSource(
                 "jdbc:h2:mem:back_schema_readiness_combined_auto_check;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=false",
@@ -269,7 +324,7 @@ class StockSchemaReadinessValidatorTest {
                 """
                 alter table stock_auto_participant_v5_daily_state
                   add constraint chk_stock_auto_behavior_values check (
-                    policy_version > 0
+                    model_version = 5
                     and participant_config_version > 0
                     and event_sequence >= 0
                     and fatigue_score >= 0

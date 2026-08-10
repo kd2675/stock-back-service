@@ -89,7 +89,6 @@ public class ScaledMarketContractScheduleService {
         requirePopulationReady(population);
         requireShareStructureReady(contractVersion, targets);
         requireNoMarketBlockers(contractVersion);
-        requireV5RuntimeReady(permittedBusinessDate);
 
         LocalDateTime scheduledAt =
                 simulationClockService.currentSnapshot()
@@ -779,57 +778,6 @@ public class ScaledMarketContractScheduleService {
         }
     }
 
-    private void requireV5RuntimeReady(LocalDate effectiveBusinessDate) {
-        List<Policy> policies = jdbcClient.sql(
-                        """
-                        select behavior_model_version, status,
-                               effective_trade_date, runtime_enabled
-                          from stock_auto_participant_policy_revision
-                         where status in ('ACTIVE', 'SCHEDULED')
-                         order by policy_version
-                         for update
-                        """
-                )
-                .query((rs, rowNum) -> new Policy(
-                        rs.getString("behavior_model_version"),
-                        rs.getString("status"),
-                        rs.getObject(
-                                "effective_trade_date",
-                                LocalDate.class
-                        ),
-                        rs.getBoolean("runtime_enabled")
-                ))
-                .list();
-        long liveLegacy = policies.stream()
-                .filter(policy -> !"V5".equals(policy.modelVersion()))
-                .count();
-        long activeV5 = policies.stream()
-                .filter(policy -> "V5".equals(policy.modelVersion()))
-                .filter(policy -> "ACTIVE".equals(policy.status()))
-                .filter(Policy::runtimeEnabled)
-                .filter(policy -> policy.effectiveTradeDate() != null)
-                .filter(policy -> !policy.effectiveTradeDate().isAfter(
-                        effectiveBusinessDate
-                ))
-                .count();
-        long dueScheduledV5 = policies.stream()
-                .filter(policy -> "V5".equals(policy.modelVersion()))
-                .filter(policy -> "SCHEDULED".equals(policy.status()))
-                .filter(policy -> policy.effectiveTradeDate() != null)
-                .filter(policy -> !policy.effectiveTradeDate().isAfter(
-                        effectiveBusinessDate
-                ))
-                .count();
-        if (liveLegacy != 0L
-                || activeV5 != 1L
-                || dueScheduledV5 > 1L) {
-            throw StockException.conflict(
-                    "Scaled-market activation requires one executable "
-                            + "ACTIVE V5 policy and no live legacy policy"
-            );
-        }
-    }
-
     private ScaledMarketContractScheduleResponse response(
             Contract contract,
             Plan sharePlan,
@@ -986,11 +934,4 @@ public class ScaledMarketContractScheduleService {
         }
     }
 
-    private record Policy(
-            String modelVersion,
-            String status,
-            LocalDate effectiveTradeDate,
-            boolean runtimeEnabled
-    ) {
-    }
 }

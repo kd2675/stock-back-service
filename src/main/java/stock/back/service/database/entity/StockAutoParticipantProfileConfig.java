@@ -453,14 +453,6 @@ public class StockAutoParticipantProfileConfig {
         this.updatedAt = LocalDateTime.now();
     }
 
-    public void updateBehaviorModelVersion(AutoParticipantBehaviorModelVersion behaviorModelVersion) {
-        if (behaviorModelVersion == null) {
-            throw new IllegalArgumentException("Auto participant profile behavior model version is required");
-        }
-        this.behaviorModelVersion = behaviorModelVersion;
-        this.updatedAt = LocalDateTime.now();
-    }
-
     private static BigDecimal defaultDecisionFrequency(
             BigDecimal orderMultiplier,
             BigDecimal orderTtlMultiplier

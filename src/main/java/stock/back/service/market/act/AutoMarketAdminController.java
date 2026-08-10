@@ -66,8 +66,6 @@ import stock.back.service.market.vo.AutoParticipantSymbolConfigRequest;
 import stock.back.service.market.vo.AutoParticipantSymbolConfigResponse;
 import stock.back.service.market.vo.AutoParticipantWithdrawalAuditResponse;
 import stock.back.service.market.vo.AutoParticipantV5OperationsResponse;
-import stock.back.service.market.vo.AutoParticipantV5PolicyScheduleRequest;
-import stock.back.service.market.vo.AutoParticipantV5RuntimeRequest;
 import stock.back.service.market.vo.InstitutionPortfolioCashAdjustmentRequest;
 import stock.back.service.market.vo.InstitutionPortfolioResponse;
 import stock.back.service.market.vo.InstitutionPortfolioCreateRequest;
@@ -419,32 +417,6 @@ public class AutoMarketAdminController {
     @GetMapping("/auto-market/v5/operations")
     public ResponseDataDTO<AutoParticipantV5OperationsResponse>
     getAutoParticipantV5Operations() {
-        return ResponseDataDTO.of(autoParticipantV5OperationsService.getOperations());
-    }
-
-    @PatchMapping("/auto-market/v5/runtime")
-    public ResponseDataDTO<AutoParticipantV5OperationsResponse>
-    updateAutoParticipantV5Runtime(
-            @RequestBody AutoParticipantV5RuntimeRequest request,
-            UserContext userContext
-    ) {
-        autoParticipantV5OperationsService.updateRuntime(
-                request,
-                userContext.getUserKey()
-        );
-        return ResponseDataDTO.of(autoParticipantV5OperationsService.getOperations());
-    }
-
-    @PostMapping("/auto-market/v5/policies/scheduled")
-    public ResponseDataDTO<AutoParticipantV5OperationsResponse>
-    scheduleAutoParticipantV5Policy(
-            @RequestBody AutoParticipantV5PolicyScheduleRequest request,
-            UserContext userContext
-    ) {
-        autoParticipantV5OperationsService.schedulePolicy(
-                request,
-                userContext.getUserKey()
-        );
         return ResponseDataDTO.of(autoParticipantV5OperationsService.getOperations());
     }
 

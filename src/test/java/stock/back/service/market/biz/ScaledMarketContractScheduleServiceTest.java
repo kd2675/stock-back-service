@@ -318,22 +318,6 @@ class ScaledMarketContractScheduleServiceTest {
         );
         jdbcTemplate.update(
                 """
-                insert into stock_auto_participant_policy_revision(
-                    behavior_model_version, status, effective_trade_date,
-                    runtime_enabled, policy_json, created_by, created_at,
-                    activated_at, retired_at
-                ) values (
-                    'V5', 'ACTIVE', ?, true,
-                    '{"model":"V5","algorithmRevision":"V5-FRESH-1"}',
-                    'TEST', ?, ?, null
-                )
-                """,
-                PREPARING_DATE.minusDays(1),
-                NOW.minusDays(1),
-                NOW.minusDays(1)
-        );
-        jdbcTemplate.update(
-                """
                 insert into stock_order_book_instrument(
                     symbol, name, market, initial_price,
                     issued_shares, tradable_shares, tick_size,

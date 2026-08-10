@@ -19,33 +19,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class AutoParticipantProfileConfigCommandTest {
 
     @Test
-    void from_missingBehaviorModelVersion_defaultsProfileToV5() {
+    void create_alwaysUsesCodeDefinedV5() {
         AutoParticipantProfileConfigCommand command = AutoParticipantProfileConfigCommand.from(
                 AutoParticipantProfileType.NOISE_TRADER,
                 validRequest()
         );
 
-        assertThat(command.behaviorModelVersion()).isEqualTo(AutoParticipantBehaviorModelVersion.V5);
-    }
-
-    @Test
-    void from_removedBehaviorModelVersion_rejectsRequest() {
-        assertThatThrownBy(() -> AutoParticipantProfileConfigCommand.from(
-                        AutoParticipantProfileType.NOISE_TRADER,
-                        withBehaviorModelVersion(validRequest(), "V2")
-                ))
-                .isInstanceOf(StockException.class)
-                .hasMessageContaining("Behavior model version is invalid");
-    }
-
-    @Test
-    void from_historicalV3BehaviorModelVersion_rejectsNewConfiguration() {
-        assertThatThrownBy(() -> AutoParticipantProfileConfigCommand.from(
-                        AutoParticipantProfileType.NOISE_TRADER,
-                        withBehaviorModelVersion(validRequest(), "V3")
-                ))
-                .isInstanceOf(StockException.class)
-                .hasMessageContaining("Behavior model version is invalid");
+        assertThat(command.create(AutoParticipantProfileType.NOISE_TRADER).getBehaviorModelVersion())
+                .isEqualTo(AutoParticipantBehaviorModelVersion.V5);
     }
 
     @Test
@@ -236,40 +217,4 @@ class AutoParticipantProfileConfigCommandTest {
         );
     }
 
-    private AutoParticipantProfileConfigRequest withBehaviorModelVersion(
-            AutoParticipantProfileConfigRequest base,
-            String behaviorModelVersion
-    ) {
-        return new AutoParticipantProfileConfigRequest(
-                base.newsWeight(),
-                base.momentumWeight(),
-                base.contrarianWeight(),
-                base.lossAversionWeight(),
-                base.herdingWeight(),
-                base.marketMakingWeight(),
-                base.overconfidenceWeight(),
-                base.noiseWeight(),
-                base.panicSellWeight(),
-                base.dipBuyWeight(),
-                base.orderMultiplier(),
-                base.decisionFrequencyMultiplier(),
-                base.ordersPerDecisionMultiplier(),
-                base.aggressionMultiplier(),
-                base.pricePressureSensitivity(),
-                base.orderTtlMultiplier(),
-                base.quantityMultiplier(),
-                base.holdingPatienceWeight(),
-                base.deepLossHoldWeight(),
-                base.profitTakingWeight(),
-                base.pricingMode(),
-                base.exitMode(),
-                base.inventoryMode(),
-                base.recurringDepositAmount(),
-                base.recurringDepositIntervalValue(),
-                base.recurringDepositIntervalUnit(),
-                base.recurringDepositIntervalDays(),
-                base.fundingPolicy(),
-                behaviorModelVersion
-        );
-    }
 }

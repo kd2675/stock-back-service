@@ -694,9 +694,11 @@ CREATE TABLE IF NOT EXISTS stock_order (
     auto_behavior_model_version IS NULL
     OR auto_behavior_model_version <> 'V5'
     OR (
-      origin_type = 'AUTO_PARTICIPANT'
+      origin_type IS NOT NULL
+      AND origin_type = 'AUTO_PARTICIPANT'
       AND auto_profile_type IS NOT NULL
       AND auto_policy_version IS NOT NULL
+      AND auto_policy_version = 5
       AND auto_behavior_event_sequence IS NOT NULL
       AND auto_decision_trace IS NOT NULL
       AND auto_decision_trace <> ''
@@ -3798,69 +3800,12 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_symbol_config (
   CONSTRAINT chk_stock_auto_participant_symbol_intensity CHECK (intensity between 1 and 10)
 );
 
-CREATE TABLE IF NOT EXISTS stock_auto_participant_policy_revision (
-  policy_version BIGINT NOT NULL AUTO_INCREMENT,
-  behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V5',
-  status VARCHAR(20) NOT NULL,
-  effective_trade_date DATE NULL,
-  runtime_enabled BIT NOT NULL DEFAULT b'1',
-  runtime_change_reason VARCHAR(200) NULL,
-  runtime_changed_by VARCHAR(64) NULL,
-  runtime_changed_at DATETIME NULL,
-  policy_json LONGTEXT NOT NULL,
-  created_by VARCHAR(64) NOT NULL,
-  created_at DATETIME NOT NULL,
-  activated_at DATETIME NULL,
-  retired_at DATETIME NULL,
-  PRIMARY KEY (policy_version),
-  KEY idx_stock_auto_policy_status_effective (
-    behavior_model_version, status, effective_trade_date, policy_version
-  ),
-  CONSTRAINT chk_stock_auto_policy_model CHECK (
-    behavior_model_version = 'V5'
-  ),
-  CONSTRAINT chk_stock_auto_policy_status CHECK (
-    CASE `status`
-      WHEN 'DRAFT' THEN 1
-      WHEN 'SCHEDULED' THEN 1
-      WHEN 'ACTIVE' THEN 1
-      WHEN 'RETIRED' THEN 1
-      ELSE 0
-    END = 1
-  ),
-  CONSTRAINT chk_stock_auto_policy_effective_date CHECK (
-    (status = 'DRAFT' AND effective_trade_date IS NULL)
-    OR (status <> 'DRAFT' AND effective_trade_date IS NOT NULL)
-  ),
-  CONSTRAINT chk_stock_auto_policy_activation_time CHECK (
-    (status IN ('DRAFT', 'SCHEDULED') AND activated_at IS NULL)
-    OR (status IN ('ACTIVE', 'RETIRED') AND activated_at IS NOT NULL)
-  ),
-  CONSTRAINT chk_stock_auto_policy_retired_time CHECK (
-    (status <> 'RETIRED' AND retired_at IS NULL)
-    OR (status = 'RETIRED' AND retired_at IS NOT NULL)
-  ),
-  CONSTRAINT chk_stock_auto_policy_json CHECK (JSON_VALID(policy_json)),
-  CONSTRAINT chk_stock_auto_policy_runtime_audit CHECK (
-    (
-      runtime_change_reason IS NULL
-      AND runtime_changed_by IS NULL
-      AND runtime_changed_at IS NULL
-    )
-    OR (
-      runtime_change_reason <> ''
-      AND runtime_changed_by <> ''
-      AND runtime_changed_at IS NOT NULL
-    )
-  )
-);
-
 CREATE TABLE IF NOT EXISTS stock_auto_participant_v5_daily_state (
   simulation_trade_date DATE NOT NULL,
   account_id BIGINT NOT NULL,
   user_key VARCHAR(64) NOT NULL,
   profile_type VARCHAR(40) NOT NULL,
-  policy_version BIGINT NOT NULL,
+  model_version BIGINT NOT NULL,
   participant_config_version BIGINT NOT NULL,
   activity_state VARCHAR(20) NOT NULL,
   activity_session VARCHAR(20) NOT NULL,
@@ -3886,9 +3831,9 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v5_daily_state (
   updated_at DATETIME NOT NULL,
   PRIMARY KEY (simulation_trade_date, account_id),
   KEY idx_stock_auto_behavior_account_date (account_id, simulation_trade_date),
-  KEY idx_stock_auto_behavior_policy_date (policy_version, simulation_trade_date, account_id),
+  KEY idx_stock_auto_behavior_model_date (model_version, simulation_trade_date, account_id),
   KEY idx_stock_auto_behavior_state_date (activity_state, simulation_trade_date, account_id),
-  CONSTRAINT chk_stock_auto_behavior_policy_version CHECK (policy_version > 0),
+  CONSTRAINT chk_stock_auto_behavior_model_version CHECK (model_version = 5),
   CONSTRAINT chk_stock_auto_behavior_config_version CHECK (participant_config_version > 0),
   CONSTRAINT chk_stock_auto_behavior_activity_state CHECK (
     CASE `activity_state`
@@ -3953,7 +3898,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v5_calibration_snapshot (
   close_run_id BIGINT NOT NULL,
   simulation_trade_date DATE NOT NULL,
   contract_version BIGINT NOT NULL,
-  policy_version BIGINT NOT NULL,
+  model_version BIGINT NOT NULL,
   target_symbol_count INT NOT NULL,
   observed_symbol_count INT NOT NULL,
   engine_participant_count INT NOT NULL,
@@ -4005,19 +3950,19 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v5_calibration_snapshot (
   institution_participation_observed BIT NOT NULL DEFAULT b'0',
   reference_capacity_mismatch_count INT NOT NULL,
   share_structure_mismatch_count INT NOT NULL,
-  next_revision_allowed BIT NOT NULL,
+  calibration_passed BIT NOT NULL,
   blocker_codes VARCHAR(2000) NOT NULL,
   created_at DATETIME NOT NULL,
   updated_at DATETIME NOT NULL,
   PRIMARY KEY (close_run_id),
   UNIQUE KEY uk_stock_auto_v5_calibration_date (
-    simulation_trade_date, contract_version, policy_version
+    simulation_trade_date, contract_version, model_version
   ),
   KEY idx_stock_auto_v5_calibration_basis (
-    contract_version, policy_version, simulation_trade_date, close_run_id
+    contract_version, model_version, simulation_trade_date, close_run_id
   ),
   CONSTRAINT chk_stock_auto_v5_calibration_identity CHECK (
-    close_run_id > 0 AND contract_version > 0 AND policy_version > 0
+    close_run_id > 0 AND contract_version > 0 AND model_version = 5
   ),
   CONSTRAINT chk_stock_auto_v5_calibration_counts CHECK (
     target_symbol_count > 0
@@ -4221,7 +4166,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_order_intent (
   active_child_filled_quantity BIGINT NOT NULL DEFAULT 0,
   deadline_at DATETIME NOT NULL,
   status VARCHAR(20) NOT NULL,
-  policy_version BIGINT NOT NULL,
+  model_version BIGINT NOT NULL,
   behavior_event_sequence BIGINT NOT NULL,
   superseded_by BIGINT NULL,
   optimistic_version BIGINT NOT NULL DEFAULT 0,
@@ -4271,8 +4216,8 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_order_intent (
           active_child_quantity - active_child_filled_quantity
     )
   ),
-  CONSTRAINT chk_stock_auto_intent_version CHECK (
-    policy_version > 0
+  CONSTRAINT chk_stock_auto_intent_model_version CHECK (
+    model_version = 5
     AND behavior_event_sequence >= 0
     AND optimistic_version >= 0
   )
