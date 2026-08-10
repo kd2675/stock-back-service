@@ -627,7 +627,8 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_order_v5_auto_metadata", Set.of(
                     "auto_participant", "auto_profile_type", "auto_policy_version",
                     "auto_behavior_event_sequence", "auto_decision_trace",
-                    "decision_urgency", "v5", "5"
+                    "decision_urgency", "auto_review_horizon_seconds",
+                    "auto_next_review_at", "v5", "5"
             )),
             Map.entry("chk_stock_auto_order_schedule_model", Set.of("v5")),
             Map.entry("chk_stock_order_auto_policy_version", Set.of("auto_policy_version")),
@@ -1497,7 +1498,8 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
         ));
         requirements.put("stock_order", Set.of(
                 "origin_type", "self_trade_group_id",
-                "funding_budget_type", "expires_at", "auto_profile_type", "auto_behavior_model_version",
+                "funding_budget_type", "expires_at", "auto_review_horizon_seconds",
+                "auto_next_review_at", "auto_profile_type", "auto_behavior_model_version",
                 "auto_policy_version", "auto_behavior_event_sequence", "auto_decision_trace",
                 "auto_intent_id", "decision_urgency",
                 "post_only", "cancel_reason"

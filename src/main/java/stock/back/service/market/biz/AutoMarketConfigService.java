@@ -50,7 +50,7 @@ public class AutoMarketConfigService {
             throw StockException.badRequest("Max order quantity must be positive");
         }
         if (orderTtlSeconds != null && orderTtlSeconds <= 0) {
-            throw StockException.badRequest("Order TTL seconds must be positive");
+            throw StockException.badRequest("Order review horizon seconds must be positive");
         }
         config.update(
                 request == null ? null : request.enabled(),

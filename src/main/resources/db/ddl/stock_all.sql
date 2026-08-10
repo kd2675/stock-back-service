@@ -631,6 +631,8 @@ CREATE TABLE IF NOT EXISTS stock_order (
   reserved_cash DECIMAL(19,2) NOT NULL,
   funding_budget_type VARCHAR(20) NULL,
   expires_at DATETIME NULL,
+  auto_review_horizon_seconds INT NULL,
+  auto_next_review_at DATETIME NULL,
   auto_profile_type VARCHAR(40) NULL,
   auto_behavior_model_version VARCHAR(20) NULL,
   auto_policy_version BIGINT NULL,
@@ -686,6 +688,9 @@ CREATE TABLE IF NOT EXISTS stock_order (
   CONSTRAINT chk_stock_order_average_fill_price_positive CHECK (average_fill_price IS NULL OR average_fill_price > 0),
   CONSTRAINT chk_stock_order_reserved_cash_non_negative CHECK (reserved_cash >= 0),
   CONSTRAINT chk_stock_order_funding_budget_type CHECK (funding_budget_type IS NULL OR funding_budget_type IN ('PAYDAY', 'DIVIDEND')),
+  CONSTRAINT chk_stock_order_auto_review_horizon CHECK (
+    auto_review_horizon_seconds IS NULL OR auto_review_horizon_seconds > 0
+  ),
   CONSTRAINT chk_stock_order_auto_behavior_model CHECK (
     auto_behavior_model_version IS NULL
     OR auto_behavior_model_version IN ('V3', 'V4', 'V5')
@@ -703,6 +708,11 @@ CREATE TABLE IF NOT EXISTS stock_order (
       AND auto_decision_trace IS NOT NULL
       AND auto_decision_trace <> ''
       AND decision_urgency IS NOT NULL
+      AND auto_review_horizon_seconds IS NOT NULL
+      AND (
+        status NOT IN ('PENDING', 'PARTIALLY_FILLED')
+        OR auto_next_review_at IS NOT NULL
+      )
     )
   ),
   CONSTRAINT chk_stock_order_auto_policy_version CHECK (

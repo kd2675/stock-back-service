@@ -94,7 +94,7 @@ class AutoParticipantProfileConfigCommandTest {
 
         assertThatThrownBy(() -> AutoParticipantProfileConfigCommand.from(AutoParticipantProfileType.NEWS_REACTIVE, request))
                 .isInstanceOf(StockException.class)
-                .hasMessageContaining("Order TTL multiplier must be between 0.1 and 10");
+                .hasMessageContaining("Order review horizon multiplier must be between 0.1 and 10");
     }
 
     @Test

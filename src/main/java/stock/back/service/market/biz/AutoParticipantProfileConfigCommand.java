@@ -48,7 +48,7 @@ record AutoParticipantProfileConfigCommand(
                 request.orderMultiplier(), "Order multiplier", BigDecimal.ZERO, BigDecimal.valueOf(5)
         );
         BigDecimal orderTtlMultiplier = NumericRangePolicy.requireBigDecimal(
-                request.orderTtlMultiplier(), "Order TTL multiplier", new BigDecimal("0.1"), BigDecimal.TEN
+                request.orderTtlMultiplier(), "Order review horizon multiplier", new BigDecimal("0.1"), BigDecimal.TEN
         );
         BigDecimal marketMakingWeight = NumericRangePolicy.requireBigDecimal(
                 request.marketMakingWeight(), "Market making weight", BigDecimal.ZERO, BigDecimal.ONE
