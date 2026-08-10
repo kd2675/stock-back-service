@@ -179,6 +179,7 @@ class AutoMarketConfigServiceTest {
                 any(),
                 any(),
                 any(),
+                any(),
                 any()
         )).thenReturn(1);
         lenient().when(jdbcTemplate.query(
@@ -237,6 +238,7 @@ class AutoMarketConfigServiceTest {
         )));
         when(jdbcTemplate.update(
                 org.mockito.ArgumentMatchers.contains("update stock_order_book_regime_modifier"),
+                any(),
                 any(),
                 any(),
                 any(),

@@ -1,0 +1,17 @@
+package stock.back.service.database.entity;
+
+public enum StockMarketFactType {
+    ANALYST_OPINION,
+    INITIAL_ISSUE,
+    CAPITAL_INCREASE,
+    CASH_DIVIDEND,
+    STOCK_SPLIT,
+    BONUS_ISSUE,
+    STOCK_DIVIDEND,
+    DELISTING,
+    LARGE_CONTRACT,
+    CONTRACT_TERMINATION,
+    PRODUCTION_HALT,
+    LITIGATION,
+    MANAGEMENT_CHANGE
+}

@@ -7,6 +7,8 @@ final class BatchJobNames {
     static final String MARKET_DATA_REFRESH = "market-data-refresh";
     static final String ORDER_BOOK_EXECUTION = "order-book-execution";
     static final String CORPORATE_ACTIONS = "corporate-actions";
+    static final String MARKET_NEWS_STORYLINE_GENERATION = "market-news-storyline-generation";
+    static final String MARKET_NEWS_DUE_PUBLICATION = "market-news-due-publication";
     static final String AUTO_MARKET = "auto-market";
     static final String AUTO_MARKET_ORDER_EXPIRY = "auto-market-order-expiry";
     static final String LIQUIDITY_PROVIDER_MARKET = "liquidity-provider-market";

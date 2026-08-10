@@ -86,6 +86,11 @@ TRUNCATE TABLE stock_scaled_market_contract;
 TRUNCATE TABLE stock_auto_participant_execution_retry;
 TRUNCATE TABLE stock_auto_participant_v5_order_schedule;
 
+TRUNCATE TABLE stock_auto_participant_news_perception;
+TRUNCATE TABLE stock_news_symbol_signal;
+TRUNCATE TABLE stock_news_publication;
+TRUNCATE TABLE stock_market_news_storyline_state;
+TRUNCATE TABLE stock_market_fact;
 TRUNCATE TABLE stock_instrument_report_event;
 TRUNCATE TABLE stock_auto_participant_symbol_config;
 TRUNCATE TABLE stock_auto_market_config;

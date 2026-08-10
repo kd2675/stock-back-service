@@ -627,8 +627,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_order_v5_auto_metadata", Set.of(
                     "auto_participant", "auto_profile_type", "auto_policy_version",
                     "auto_behavior_event_sequence", "auto_decision_trace",
-                    "decision_urgency", "auto_review_horizon_seconds",
-                    "auto_next_review_at", "v5", "5"
+                    "decision_urgency", "v5", "5"
             )),
             Map.entry("chk_stock_auto_order_schedule_model", Set.of("v5")),
             Map.entry("chk_stock_order_auto_policy_version", Set.of("auto_policy_version")),

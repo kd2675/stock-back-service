@@ -179,6 +179,8 @@ public class BatchJobRuntimeControlService {
         put(createdDefinitions, BatchJobNames.MARKET_DATA_REFRESH);
         put(createdDefinitions, BatchJobNames.ORDER_BOOK_EXECUTION);
         put(createdDefinitions, BatchJobNames.CORPORATE_ACTIONS);
+        put(createdDefinitions, BatchJobNames.MARKET_NEWS_STORYLINE_GENERATION);
+        put(createdDefinitions, BatchJobNames.MARKET_NEWS_DUE_PUBLICATION);
         put(createdDefinitions, BatchJobNames.AUTO_MARKET);
         put(createdDefinitions, BatchJobNames.AUTO_MARKET_ORDER_EXPIRY);
         put(createdDefinitions, BatchJobNames.LIQUIDITY_PROVIDER_MARKET);

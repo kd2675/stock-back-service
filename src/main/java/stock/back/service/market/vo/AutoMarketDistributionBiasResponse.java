@@ -5,6 +5,23 @@ public record AutoMarketDistributionBiasResponse(
         int assetPreferencePressure,
         int volatilityPressure,
         int liquidityPressure,
-        int executionAggressionPressure
+        int executionAggressionPressure,
+        int newsActivityPressure
 ) {
+    public AutoMarketDistributionBiasResponse(
+            int pricePressure,
+            int assetPreferencePressure,
+            int volatilityPressure,
+            int liquidityPressure,
+            int executionAggressionPressure
+    ) {
+        this(
+                pricePressure,
+                assetPreferencePressure,
+                volatilityPressure,
+                liquidityPressure,
+                executionAggressionPressure,
+                0
+        );
+    }
 }

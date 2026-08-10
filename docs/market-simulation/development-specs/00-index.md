@@ -19,6 +19,7 @@
 11. 설정, profile, smoke, 초기 구동은 `11-runtime-config-and-smoke.md`.
 12. 작업 순서와 검증은 `12-change-order-and-verification.md`.
 13. 종목 평가 보고서 이벤트와 자동장 신호는 `13-instrument-report-events.md`.
+14. 구조화 사실, 공개, 인지, V5 연결은 `14-market-news-pipeline.md`.
 
 ## 현재 고정된 큰 판단
 
@@ -37,3 +38,4 @@
 - 새 배치 job을 추가하면 `01-service-boundaries.md`, `11-runtime-config-and-smoke.md`, `12-change-order-and-verification.md`를 같이 본다.
 - 기업 이벤트를 추가하면 먼저 `../15-corporate-action-scope.md`에서 초기 범위인지 확인한다.
 - 종목 평가 보고서를 바꾸면 `13-instrument-report-events.md`, `06-auto-market.md`, `10-frontend-workspaces.md`를 같이 본다.
+- 공시·뉴스 파이프라인을 바꾸면 `14-market-news-pipeline.md`, `13-instrument-report-events.md`, `06-auto-market.md`를 같이 본다.

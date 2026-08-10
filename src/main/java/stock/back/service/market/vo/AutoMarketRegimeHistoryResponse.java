@@ -28,6 +28,7 @@ public record AutoMarketRegimeHistoryResponse(
             int volatilityPressure,
             int liquidityPressure,
             int executionAggressionPressure,
+            int newsActivityPressure,
             String seed,
             LocalDateTime createdAt,
             LocalDateTime updatedAt
@@ -36,6 +37,25 @@ public record AutoMarketRegimeHistoryResponse(
             sourceRegimePhase = sourceRegimePhase == null || sourceRegimePhase.isBlank()
                     ? regimePhase
                     : sourceRegimePhase;
+        }
+
+        public DailyRegime(
+                String regimePhase,
+                String sourceRegimePhase,
+                int pricePressure,
+                int assetPreferencePressure,
+                int volatilityPressure,
+                int liquidityPressure,
+                int executionAggressionPressure,
+                String seed,
+                LocalDateTime createdAt,
+                LocalDateTime updatedAt
+        ) {
+            this(
+                    regimePhase, sourceRegimePhase, pricePressure, assetPreferencePressure,
+                    volatilityPressure, liquidityPressure, executionAggressionPressure,
+                    0, seed, createdAt, updatedAt
+            );
         }
     }
 
@@ -47,9 +67,28 @@ public record AutoMarketRegimeHistoryResponse(
             int volatilityPressure,
             int liquidityPressure,
             int executionAggressionPressure,
+            int newsActivityPressure,
             String seed,
             LocalDateTime createdAt,
             LocalDateTime updatedAt
     ) {
+        public Modifier(
+                String regimePhase,
+                LocalDateTime modifierWindowStartAt,
+                int pricePressure,
+                int assetPreferencePressure,
+                int volatilityPressure,
+                int liquidityPressure,
+                int executionAggressionPressure,
+                String seed,
+                LocalDateTime createdAt,
+                LocalDateTime updatedAt
+        ) {
+            this(
+                    regimePhase, modifierWindowStartAt, pricePressure,
+                    assetPreferencePressure, volatilityPressure, liquidityPressure,
+                    executionAggressionPressure, 0, seed, createdAt, updatedAt
+            );
+        }
     }
 }

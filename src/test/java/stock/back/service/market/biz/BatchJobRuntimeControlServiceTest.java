@@ -7,6 +7,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import javax.sql.DataSource;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,6 +45,21 @@ class BatchJobRuntimeControlServiceTest {
         assertThat(status.runtimeEnabled()).isTrue();
         assertThat(status.effectiveEnabled()).isFalse();
         assertThat(status.updatedBy()).isEqualTo("admin-user");
+    }
+
+    @Test
+    void statuses_marketNewsRuntimeControl_isExposedToAdmin() {
+        JdbcTemplate jdbcTemplate = createJdbcTemplate();
+        BatchJobRuntimeControlService service = new BatchJobRuntimeControlService(JdbcClient.create(jdbcTemplate));
+
+        List<String> jobNames = service.statuses().stream()
+                .map(status -> status.jobName())
+                .toList();
+
+        assertThat(jobNames).contains(
+                BatchJobNames.MARKET_NEWS_STORYLINE_GENERATION,
+                BatchJobNames.MARKET_NEWS_DUE_PUBLICATION
+        );
     }
 
     private JdbcTemplate createJdbcTemplate() {

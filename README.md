@@ -22,6 +22,11 @@
 - `GET /api/stock/v1/markets/order-book-instruments/{symbol}/corporate-actions`
 - `GET /api/stock/v1/markets/order-book-instruments/{symbol}/market-report`
 - `GET /api/stock/v1/markets/corporate-actions` (`actionType`, `limit` optional)
+- `GET /api/stock/v1/markets/news` (`symbol`, `limit` optional)
+- `GET /api/stock/v1/markets/admin/news` (`ADMIN`)
+- `POST /api/stock/v1/markets/admin/news` (`ADMIN`)
+- `POST /api/stock/v1/markets/admin/news/{publicationId}/corrections` (`ADMIN`)
+- `POST /api/stock/v1/markets/admin/news/{publicationId}/retraction` (`ADMIN`)
 - `GET /api/stock/v1/markets/order-book-instruments/{symbol}/reports`
 - `GET /api/stock/v1/markets/order-book-instruments/{symbol}/reports/latest`
 - `POST /api/stock/v1/markets/order-book-instruments/{symbol}/reports` (`ADMIN`)
@@ -188,7 +193,7 @@ scripts/stock-smoke.sh
 - 가격 이력 조회는 `stock_price_tick`에서 종목별 최근 100건을 `price_time desc` 기준으로 반환합니다.
 - 주문장 조회는 미체결/부분체결 LIMIT 주문을 가격대별로 집계하며, 매수는 높은 가격 우선, 매도는 낮은 가격 우선으로 반환합니다.
 - 주문장 종목 생성과 기업 이벤트 적용은 관리자 전용 쓰기 API입니다. 읽기 API는 사용자 화면 조회를 위해 공개로 둡니다.
-- 주문장 종목 평가 보고서는 `PUBLISH`, `UPDATE`, `DELETE` 이벤트로 기록합니다. 최신 이벤트가 삭제가 아니면 그 보고서가 현재 기준이며, 보고서가 없거나 최신 이벤트가 삭제이면 자동장은 참여자 성향만 사용합니다.
+- 주문장 종목 평가 보고서는 `PUBLISH`, `UPDATE`, `DELETE` 이벤트로 기록하고 신규 이벤트는 append-only 시장 뉴스 fact/publication으로 dual-write합니다. 뉴스 신호는 계좌별 확률·지연을 거친 뒤 항상 기존 V5 판단에 입력되며 가격·주문·체결 원장을 직접 바꾸지 않습니다.
 - 공개 종목 시장 보고서는 최신 전체 장마감일을 기준으로 종가·거래실적, 5/20/60일 성과, 기간 체결 빈도, 참가자 유형별 수급, 마감 보유 집중도, 기준일까지의 기업 이벤트, 동일 기준일 전 종목 순위와 데이터 품질을 반환합니다. 현재 호가·호가 깊이·슬리피지·현재 미체결 주문·주관사 운영값과 주문 집행 품질은 보고서에 섞지 않습니다. 전체 계약과 산식은 `docs/market-simulation/19-instrument-market-analytics-report.md`를 따르며 원장이 없는 재무·호가 지표는 추정하지 않습니다.
 - 주문장 종목은 `tick_size`, `price_limit_rate`를 가지며, LIMIT 주문 접수/정정 시 호가 단위와 일일 가격제한폭을 검증합니다.
 - 현재가 시장은 초기 기본값으로 1원 tick과 `stock_price.previous_close` 기준 ±30% 가격제한폭을 사용합니다.

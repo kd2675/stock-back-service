@@ -151,7 +151,8 @@ final class AutoMarketStatusResponseMapper {
                 valueOrZero(config.getPrimaryAssetPreferencePressureBias()),
                 valueOrZero(config.getPrimaryVolatilityPressureBias()),
                 valueOrZero(config.getPrimaryLiquidityPressureBias()),
-                valueOrZero(config.getPrimaryExecutionAggressionPressureBias())
+                valueOrZero(config.getPrimaryExecutionAggressionPressureBias()),
+                valueOrZero(config.getPrimaryNewsActivityPressureBias())
         );
     }
 
@@ -172,7 +173,8 @@ final class AutoMarketStatusResponseMapper {
                 valueOrZero(config.getSecondaryAssetPreferencePressureBias()),
                 valueOrZero(config.getSecondaryVolatilityPressureBias()),
                 valueOrZero(config.getSecondaryLiquidityPressureBias()),
-                valueOrZero(config.getSecondaryExecutionAggressionPressureBias())
+                valueOrZero(config.getSecondaryExecutionAggressionPressureBias()),
+                valueOrZero(config.getSecondaryNewsActivityPressureBias())
         );
     }
 

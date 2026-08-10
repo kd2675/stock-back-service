@@ -1,6 +1,6 @@
 package stock.back.service.market.biz;
 
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import stock.back.service.common.exception.StockException;
@@ -14,12 +14,38 @@ import stock.back.service.market.vo.InstrumentReportResponse;
 import java.util.List;
 
 @Service
-@RequiredArgsConstructor
 public class InstrumentReportService {
 
     private final StockOrderBookInstrumentRepository stockOrderBookInstrumentRepository;
     private final StockInstrumentReportEventRepository stockInstrumentReportEventRepository;
     private final SimulationClockService simulationClockService;
+    private final MarketNewsService marketNewsService;
+
+    @Autowired
+    public InstrumentReportService(
+            StockOrderBookInstrumentRepository stockOrderBookInstrumentRepository,
+            StockInstrumentReportEventRepository stockInstrumentReportEventRepository,
+            SimulationClockService simulationClockService,
+            MarketNewsService marketNewsService
+    ) {
+        this.stockOrderBookInstrumentRepository = stockOrderBookInstrumentRepository;
+        this.stockInstrumentReportEventRepository = stockInstrumentReportEventRepository;
+        this.simulationClockService = simulationClockService;
+        this.marketNewsService = marketNewsService;
+    }
+
+    public InstrumentReportService(
+            StockOrderBookInstrumentRepository stockOrderBookInstrumentRepository,
+            StockInstrumentReportEventRepository stockInstrumentReportEventRepository,
+            SimulationClockService simulationClockService
+    ) {
+        this(
+                stockOrderBookInstrumentRepository,
+                stockInstrumentReportEventRepository,
+                simulationClockService,
+                null
+        );
+    }
 
     @Transactional(readOnly = true)
     public List<InstrumentReportResponse> getInstrumentReports(String symbol) {
@@ -65,7 +91,9 @@ public class InstrumentReportService {
                 MarketTextNormalizer.text(createdBy),
                 simulationClockService.currentMarketDateTime()
         );
-        return toInstrumentReportResponse(stockInstrumentReportEventRepository.save(event));
+        StockInstrumentReportEvent saved = stockInstrumentReportEventRepository.save(event);
+        synchronizeNews(saved);
+        return toInstrumentReportResponse(saved);
     }
 
     @Transactional
@@ -85,7 +113,9 @@ public class InstrumentReportService {
                 MarketTextNormalizer.text(createdBy),
                 simulationClockService.currentMarketDateTime()
         );
-        return toInstrumentReportResponse(stockInstrumentReportEventRepository.save(event));
+        StockInstrumentReportEvent saved = stockInstrumentReportEventRepository.save(event);
+        synchronizeNews(saved);
+        return toInstrumentReportResponse(saved);
     }
 
     @Transactional
@@ -100,7 +130,9 @@ public class InstrumentReportService {
                 MarketTextNormalizer.text(createdBy),
                 simulationClockService.currentMarketDateTime()
         );
-        return toInstrumentReportResponse(stockInstrumentReportEventRepository.save(event));
+        StockInstrumentReportEvent saved = stockInstrumentReportEventRepository.save(event);
+        synchronizeNews(saved);
+        return toInstrumentReportResponse(saved);
     }
 
     private String requireOrderBookSymbol(String symbol) {
@@ -143,6 +175,12 @@ public class InstrumentReportService {
                 event.getCreatedBy(),
                 event.getCreatedAt()
         );
+    }
+
+    private void synchronizeNews(StockInstrumentReportEvent event) {
+        if (marketNewsService != null) {
+            marketNewsService.synchronizeInstrumentReport(event);
+        }
     }
 
 }

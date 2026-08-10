@@ -167,6 +167,10 @@ public class AutoMarketConfigService {
         int volatilityPressure = AutoMarketPressureSampler.sample(random, bias.volatilityPressure());
         int liquidityPressure = AutoMarketPressureSampler.sample(random, bias.liquidityPressure());
         int executionAggressionPressure = AutoMarketPressureSampler.sample(random, bias.executionAggressionPressure());
+        int newsActivityPressure = AutoMarketPressureSampler.sample(
+                new Random(AutoMarketNamespacedSeed.derive(seed, "NEWS_ACTIVITY_V1")),
+                bias.newsActivityPressure()
+        );
         int updatedCount = jdbcTemplate.update(
                 """
                 update stock_order_book_daily_regime
@@ -175,6 +179,7 @@ public class AutoMarketConfigService {
                        volatility_pressure = ?,
                        liquidity_pressure = ?,
                        execution_aggression_pressure = ?,
+                       news_activity_pressure = ?,
                        seed = ?,
                        source_regime_phase = ?,
                        updated_at = ?
@@ -205,6 +210,7 @@ public class AutoMarketConfigService {
                 volatilityPressure,
                 liquidityPressure,
                 executionAggressionPressure,
+                newsActivityPressure,
                 seed,
                 regimePhase,
                 currentMarketDateTime,
@@ -224,6 +230,7 @@ public class AutoMarketConfigService {
                     volatilityPressure,
                     liquidityPressure,
                     executionAggressionPressure,
+                    newsActivityPressure,
                     seed
             );
         }
@@ -251,6 +258,7 @@ public class AutoMarketConfigService {
                 volatilityPressure,
                 liquidityPressure,
                 executionAggressionPressure,
+                newsActivityPressure,
                 Long.toString(seed),
                 loadCurrentModifier(config.getSymbol(), currentMarketDateTime, regimePhase),
                 currentMarketDateTime,
@@ -272,6 +280,10 @@ public class AutoMarketConfigService {
         int volatilityPressure = AutoMarketPressureSampler.sample(random, bias.volatilityPressure());
         int liquidityPressure = AutoMarketPressureSampler.sample(random, bias.liquidityPressure());
         int executionAggressionPressure = AutoMarketPressureSampler.sample(random, bias.executionAggressionPressure());
+        int newsActivityPressure = AutoMarketPressureSampler.sample(
+                new Random(AutoMarketNamespacedSeed.derive(seed, "NEWS_ACTIVITY_V1")),
+                bias.newsActivityPressure()
+        );
         int updatedCount = updateRegimeModifierRow(
                 config.getSymbol(),
                 currentMarketDateTime,
@@ -282,6 +294,7 @@ public class AutoMarketConfigService {
                 volatilityPressure,
                 liquidityPressure,
                 executionAggressionPressure,
+                newsActivityPressure,
                 seed
         );
         if (updatedCount == 0) {
@@ -295,6 +308,7 @@ public class AutoMarketConfigService {
                     volatilityPressure,
                     liquidityPressure,
                     executionAggressionPressure,
+                    newsActivityPressure,
                     seed
             );
         }
@@ -305,6 +319,7 @@ public class AutoMarketConfigService {
                 volatilityPressure,
                 liquidityPressure,
                 executionAggressionPressure,
+                newsActivityPressure,
                 Long.toString(seed),
                 currentMarketDateTime,
                 currentMarketDateTime
@@ -320,6 +335,7 @@ public class AutoMarketConfigService {
             int volatilityPressure,
             int liquidityPressure,
             int executionAggressionPressure,
+            int newsActivityPressure,
             long seed
     ) {
         try {
@@ -328,10 +344,10 @@ public class AutoMarketConfigService {
                     insert into stock_order_book_daily_regime(
                         symbol, simulation_trade_date, regime_phase, source_regime_phase,
                         price_pressure, asset_preference_pressure,
-                        volatility_pressure, liquidity_pressure, execution_aggression_pressure, seed,
+                        volatility_pressure, liquidity_pressure, execution_aggression_pressure, news_activity_pressure, seed,
                         created_at, updated_at
                     )
-                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     symbol,
                     currentMarketDateTime.toLocalDate(),
@@ -342,6 +358,7 @@ public class AutoMarketConfigService {
                     volatilityPressure,
                     liquidityPressure,
                     executionAggressionPressure,
+                    newsActivityPressure,
                     seed,
                     currentMarketDateTime,
                     currentMarketDateTime
@@ -355,6 +372,7 @@ public class AutoMarketConfigService {
                            volatility_pressure = ?,
                            liquidity_pressure = ?,
                            execution_aggression_pressure = ?,
+                           news_activity_pressure = ?,
                            seed = ?,
                            source_regime_phase = ?,
                            updated_at = ?
@@ -367,6 +385,7 @@ public class AutoMarketConfigService {
                     volatilityPressure,
                     liquidityPressure,
                     executionAggressionPressure,
+                    newsActivityPressure,
                     seed,
                     regimePhase,
                     currentMarketDateTime,
@@ -387,6 +406,7 @@ public class AutoMarketConfigService {
             int volatilityPressure,
             int liquidityPressure,
             int executionAggressionPressure,
+            int newsActivityPressure,
             long seed
     ) {
         return jdbcTemplate.update(
@@ -397,6 +417,7 @@ public class AutoMarketConfigService {
                        volatility_pressure = ?,
                        liquidity_pressure = ?,
                        execution_aggression_pressure = ?,
+                       news_activity_pressure = ?,
                        seed = ?,
                        updated_at = ?
                  where symbol = ?
@@ -409,6 +430,7 @@ public class AutoMarketConfigService {
                 volatilityPressure,
                 liquidityPressure,
                 executionAggressionPressure,
+                newsActivityPressure,
                 seed,
                 currentMarketDateTime,
                 symbol,
@@ -428,6 +450,7 @@ public class AutoMarketConfigService {
             int volatilityPressure,
             int liquidityPressure,
             int executionAggressionPressure,
+            int newsActivityPressure,
             long seed
     ) {
         try {
@@ -436,10 +459,10 @@ public class AutoMarketConfigService {
                     insert into stock_order_book_regime_modifier(
                         symbol, simulation_trade_date, regime_phase, modifier_window_start_at,
                         price_pressure, asset_preference_pressure, volatility_pressure,
-                        liquidity_pressure, execution_aggression_pressure,
+                        liquidity_pressure, execution_aggression_pressure, news_activity_pressure,
                         seed, created_at, updated_at
                     )
-                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     symbol,
                     currentMarketDateTime.toLocalDate(),
@@ -450,6 +473,7 @@ public class AutoMarketConfigService {
                     volatilityPressure,
                     liquidityPressure,
                     executionAggressionPressure,
+                    newsActivityPressure,
                     seed,
                     currentMarketDateTime,
                     currentMarketDateTime
@@ -465,6 +489,7 @@ public class AutoMarketConfigService {
                     volatilityPressure,
                     liquidityPressure,
                     executionAggressionPressure,
+                    newsActivityPressure,
                     seed
             );
         }
@@ -499,6 +524,7 @@ public class AutoMarketConfigService {
                                volatility_pressure,
                                liquidity_pressure,
                                execution_aggression_pressure,
+                               news_activity_pressure,
                                seed,
                                created_at,
                                updated_at
@@ -519,6 +545,7 @@ public class AutoMarketConfigService {
                                 rs.getInt("volatility_pressure"),
                                 rs.getInt("liquidity_pressure"),
                                 rs.getInt("execution_aggression_pressure"),
+                                rs.getInt("news_activity_pressure"),
                                 Long.toString(rs.getLong("seed")),
                                 null,
                                 rs.getObject("created_at", LocalDateTime.class),
@@ -547,6 +574,7 @@ public class AutoMarketConfigService {
                                volatility_pressure,
                                liquidity_pressure,
                                execution_aggression_pressure,
+                               news_activity_pressure,
                                seed,
                                created_at,
                                updated_at
@@ -563,6 +591,7 @@ public class AutoMarketConfigService {
                                 rs.getInt("volatility_pressure"),
                                 rs.getInt("liquidity_pressure"),
                                 rs.getInt("execution_aggression_pressure"),
+                                rs.getInt("news_activity_pressure"),
                                 Long.toString(rs.getLong("seed")),
                                 rs.getObject("created_at", LocalDateTime.class),
                                 rs.getObject("updated_at", LocalDateTime.class)
@@ -595,6 +624,7 @@ public class AutoMarketConfigService {
         validateBiasValue(bias.volatilityPressure(), label + " volatility pressure bias");
         validateBiasValue(bias.liquidityPressure(), label + " liquidity pressure bias");
         validateBiasValue(bias.executionAggressionPressure(), label + " execution aggression pressure bias");
+        validateBiasValue(bias.newsActivityPressure(), label + " news activity pressure bias");
     }
 
     private void validateRegimeCountWeights(
@@ -634,7 +664,8 @@ public class AutoMarketConfigService {
                 bias.assetPreferencePressure(),
                 bias.volatilityPressure(),
                 bias.liquidityPressure(),
-                bias.executionAggressionPressure()
+                bias.executionAggressionPressure(),
+                bias.newsActivityPressure()
         );
     }
 
@@ -682,7 +713,8 @@ public class AutoMarketConfigService {
                 bias.assetPreferencePressure(),
                 bias.volatilityPressure(),
                 bias.liquidityPressure(),
-                bias.executionAggressionPressure()
+                bias.executionAggressionPressure(),
+                bias.newsActivityPressure()
         );
     }
 

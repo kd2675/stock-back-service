@@ -2,6 +2,7 @@ package stock.back.service.market.biz;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import stock.back.service.common.exception.StockException;
@@ -59,7 +60,9 @@ public class OrderBookInstrumentCommandService {
     private final MarketRoleParticipantResolver marketRoleParticipantResolver;
     private final SimulationClockService simulationClockService;
     private final MarketLedgerFreezeGuard marketLedgerFreezeGuard;
+    private final MarketNewsService marketNewsService;
 
+    @Autowired
     public OrderBookInstrumentCommandService(
             StockInstrumentRepository stockInstrumentRepository,
             StockPriceRepository stockPriceRepository,
@@ -69,7 +72,8 @@ public class OrderBookInstrumentCommandService {
             StockCorporateActionRepository stockCorporateActionRepository,
             JdbcTemplate jdbcTemplate,
             SimulationClockService simulationClockService,
-            MarketLedgerFreezeGuard marketLedgerFreezeGuard
+            MarketLedgerFreezeGuard marketLedgerFreezeGuard,
+            MarketNewsService marketNewsService
     ) {
         this.stockInstrumentRepository = stockInstrumentRepository;
         this.stockPriceRepository = stockPriceRepository;
@@ -83,6 +87,32 @@ public class OrderBookInstrumentCommandService {
                 new MarketRoleParticipantResolver(jdbcClient);
         this.simulationClockService = simulationClockService;
         this.marketLedgerFreezeGuard = marketLedgerFreezeGuard;
+        this.marketNewsService = marketNewsService;
+    }
+
+    public OrderBookInstrumentCommandService(
+            StockInstrumentRepository stockInstrumentRepository,
+            StockPriceRepository stockPriceRepository,
+            StockAutoMarketConfigRepository stockAutoMarketConfigRepository,
+            StockOrderBookInstrumentRepository stockOrderBookInstrumentRepository,
+            StockOrderBookMarketConfigRepository stockOrderBookMarketConfigRepository,
+            StockCorporateActionRepository stockCorporateActionRepository,
+            JdbcTemplate jdbcTemplate,
+            SimulationClockService simulationClockService,
+            MarketLedgerFreezeGuard marketLedgerFreezeGuard
+    ) {
+        this(
+                stockInstrumentRepository,
+                stockPriceRepository,
+                stockAutoMarketConfigRepository,
+                stockOrderBookInstrumentRepository,
+                stockOrderBookMarketConfigRepository,
+                stockCorporateActionRepository,
+                jdbcTemplate,
+                simulationClockService,
+                marketLedgerFreezeGuard,
+                null
+        );
     }
 
     @Transactional
@@ -165,6 +195,9 @@ public class OrderBookInstrumentCommandService {
                 initialIssue.getId(),
                 now
         );
+        if (marketNewsService != null) {
+            marketNewsService.publishCorporateAction(initialIssue, "instrument-command");
+        }
         return OrderBookInstrumentResponseMapper.toResponse(instrument, findPrice(instrument));
     }
 

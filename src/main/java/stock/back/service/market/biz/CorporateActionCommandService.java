@@ -2,6 +2,7 @@ package stock.back.service.market.biz;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import stock.back.service.common.exception.StockException;
@@ -43,6 +44,24 @@ public class CorporateActionCommandService {
     private final StockPriceRepository stockPriceRepository;
     private final JdbcClient jdbcClient;
     private final SimulationClockService simulationClockService;
+    private final MarketNewsService marketNewsService;
+
+    @Autowired
+    public CorporateActionCommandService(
+            StockOrderBookInstrumentRepository stockOrderBookInstrumentRepository,
+            StockCorporateActionRepository stockCorporateActionRepository,
+            StockPriceRepository stockPriceRepository,
+            JdbcTemplate jdbcTemplate,
+            SimulationClockService simulationClockService,
+            MarketNewsService marketNewsService
+    ) {
+        this.stockOrderBookInstrumentRepository = stockOrderBookInstrumentRepository;
+        this.stockCorporateActionRepository = stockCorporateActionRepository;
+        this.stockPriceRepository = stockPriceRepository;
+        this.jdbcClient = JdbcClient.create(jdbcTemplate);
+        this.simulationClockService = simulationClockService;
+        this.marketNewsService = marketNewsService;
+    }
 
     public CorporateActionCommandService(
             StockOrderBookInstrumentRepository stockOrderBookInstrumentRepository,
@@ -51,11 +70,14 @@ public class CorporateActionCommandService {
             JdbcTemplate jdbcTemplate,
             SimulationClockService simulationClockService
     ) {
-        this.stockOrderBookInstrumentRepository = stockOrderBookInstrumentRepository;
-        this.stockCorporateActionRepository = stockCorporateActionRepository;
-        this.stockPriceRepository = stockPriceRepository;
-        this.jdbcClient = JdbcClient.create(jdbcTemplate);
-        this.simulationClockService = simulationClockService;
+        this(
+                stockOrderBookInstrumentRepository,
+                stockCorporateActionRepository,
+                stockPriceRepository,
+                jdbcTemplate,
+                simulationClockService,
+                null
+        );
     }
 
     @Transactional
@@ -136,7 +158,7 @@ public class CorporateActionCommandService {
                         issuePrice
                 )
                 : null;
-        stockCorporateActionRepository.save(StockCorporateAction.paidInCapitalIncrease(
+        StockCorporateAction action = stockCorporateActionRepository.save(StockCorporateAction.paidInCapitalIncrease(
                 instrument.getSymbol(),
                 offeringType,
                 shares,
@@ -152,6 +174,7 @@ public class CorporateActionCommandService {
                 CorporateActionPolicy.normalizeNullableDescription(request.description()),
                 createdAt
         ));
+        publishCorporateAction(action);
         return OrderBookInstrumentResponseMapper.toResponse(instrument, price);
     }
 
@@ -196,6 +219,7 @@ public class CorporateActionCommandService {
                         createdAt
                 );
         stockCorporateActionRepository.save(action);
+        publishCorporateAction(action);
         return OrderBookInstrumentResponseMapper.toResponse(instrument, price);
     }
 
@@ -209,7 +233,7 @@ public class CorporateActionCommandService {
         Integer splitTo = request.splitTo();
         CorporateActionPolicy.requireSupportedStockSplitRatio(splitFrom, splitTo);
         LocalDate listingDate = CorporateActionPolicy.requireStockSplitListingDate(request.listingDate(), currentSimulationDate);
-        stockCorporateActionRepository.save(StockCorporateAction.stockSplit(
+        StockCorporateAction action = stockCorporateActionRepository.save(StockCorporateAction.stockSplit(
                 instrument.getSymbol(),
                 splitFrom,
                 splitTo,
@@ -217,6 +241,7 @@ public class CorporateActionCommandService {
                 CorporateActionPolicy.normalizeNullableDescription(request.description()),
                 createdAt
         ));
+        publishCorporateAction(action);
         return OrderBookInstrumentResponseMapper.toResponse(instrument, findPrice(instrument));
     }
 
@@ -235,7 +260,7 @@ public class CorporateActionCommandService {
                 .orElseThrow(() -> StockException.notFound("Price not found: " + instrument.getSymbol()));
         BigDecimal basePrice = price.getCurrentPrice();
 
-        stockCorporateActionRepository.save(StockCorporateAction.cashDividend(
+        StockCorporateAction action = stockCorporateActionRepository.save(StockCorporateAction.cashDividend(
                 instrument.getSymbol(),
                 dividendAmount,
                 basePrice,
@@ -245,6 +270,7 @@ public class CorporateActionCommandService {
                 CorporateActionPolicy.normalizeNullableDescription(request.description()),
                 createdAt
         ));
+        publishCorporateAction(action);
         return OrderBookInstrumentResponseMapper.toResponse(instrument, price);
     }
 
@@ -255,13 +281,20 @@ public class CorporateActionCommandService {
             LocalDate currentSimulationDate
     ) {
         LocalDate delistingDate = CorporateActionPolicy.requireDelistingDate(request.delistingDate(), currentSimulationDate);
-        stockCorporateActionRepository.save(StockCorporateAction.delisting(
+        StockCorporateAction action = stockCorporateActionRepository.save(StockCorporateAction.delisting(
                 instrument.getSymbol(),
                 delistingDate,
                 CorporateActionPolicy.normalizeNullableDescription(request.description()),
                 createdAt
         ));
+        publishCorporateAction(action);
         return OrderBookInstrumentResponseMapper.toResponse(instrument, findPrice(instrument));
+    }
+
+    private void publishCorporateAction(StockCorporateAction action) {
+        if (marketNewsService != null) {
+            marketNewsService.publishCorporateAction(action, "corporate-action-command");
+        }
     }
 
     private void assertNoActiveExclusiveInstrumentAction(String symbol, StockCorporateActionType requestedActionType) {

@@ -25,6 +25,10 @@
 - `/api/stock/v1/markets/virtual-market`
 - `/api/stock/v1/markets/order-book-market`
 - `/api/stock/v1/markets/auto-market`
+- `GET /api/stock/v1/markets/news` (공개시각이 지난 공시·뉴스 feed)
+- `GET|POST /api/stock/v1/markets/admin/news` (`ADMIN`, 구조화 사실 조회·등록)
+- `GET /api/stock/v1/markets/admin/news/storylines` (`ADMIN`, 종목별 자동 뉴스 패턴·단계·다음 후보시각 조회)
+- `POST /api/stock/v1/markets/admin/news/{publicationId}/corrections|retraction` (`ADMIN`, append-only 정정·철회)
 - `GET /api/stock/v1/markets/auto-market/participants?lifecycleScope=CURRENT|WITHDRAWN` (`ADMIN`)
 - `GET /api/stock/v1/markets/auto-market/participants/overviews?lifecycleScope=CURRENT|WITHDRAWN` (`ADMIN`, 계좌·보유·주문·체결 요약)
 - `GET /api/stock/v1/markets/auto-market/participants/symbol-configs?lifecycleScope=CURRENT|WITHDRAWN` (`ADMIN`, 저장된 종목별 전략)

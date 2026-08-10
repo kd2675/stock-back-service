@@ -242,6 +242,7 @@ public class AutoMarketStatusDataLoader {
                        volatility_pressure,
                        liquidity_pressure,
                        execution_aggression_pressure,
+                       news_activity_pressure,
                        seed,
                        created_at,
                        updated_at
@@ -268,6 +269,7 @@ public class AutoMarketStatusDataLoader {
                         rs.getInt("volatility_pressure"),
                         rs.getInt("liquidity_pressure"),
                         rs.getInt("execution_aggression_pressure"),
+                        rs.getInt("news_activity_pressure"),
                         Long.toString(rs.getLong("seed")),
                         modifiersBySymbol.get(rs.getString("symbol")),
                         rs.getObject("created_at", LocalDateTime.class),
@@ -302,6 +304,7 @@ public class AutoMarketStatusDataLoader {
                        volatility_pressure,
                        liquidity_pressure,
                        execution_aggression_pressure,
+                       news_activity_pressure,
                        seed,
                        created_at,
                        updated_at
@@ -327,6 +330,7 @@ public class AutoMarketStatusDataLoader {
                                 rs.getInt("volatility_pressure"),
                                 rs.getInt("liquidity_pressure"),
                                 rs.getInt("execution_aggression_pressure"),
+                                rs.getInt("news_activity_pressure"),
                                 Long.toString(rs.getLong("seed")),
                                 rs.getObject("created_at", LocalDateTime.class),
                                 rs.getObject("updated_at", LocalDateTime.class)

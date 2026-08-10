@@ -50,6 +50,9 @@ public class StockAutoMarketConfig {
     @Column(name = "primary_execution_aggression_pressure_bias", nullable = false)
     private Integer primaryExecutionAggressionPressureBias;
 
+    @Column(name = "primary_news_activity_pressure_bias", nullable = false)
+    private Integer primaryNewsActivityPressureBias;
+
     @Column(name = "secondary_price_pressure_bias", nullable = false)
     private Integer secondaryPricePressureBias;
 
@@ -64,6 +67,9 @@ public class StockAutoMarketConfig {
 
     @Column(name = "secondary_execution_aggression_pressure_bias", nullable = false)
     private Integer secondaryExecutionAggressionPressureBias;
+
+    @Column(name = "secondary_news_activity_pressure_bias", nullable = false)
+    private Integer secondaryNewsActivityPressureBias;
 
     @Column(name = "max_order_quantity", nullable = false)
     private Integer maxOrderQuantity;
@@ -98,11 +104,13 @@ public class StockAutoMarketConfig {
         config.primaryVolatilityPressureBias = 0;
         config.primaryLiquidityPressureBias = 0;
         config.primaryExecutionAggressionPressureBias = 0;
+        config.primaryNewsActivityPressureBias = 0;
         config.secondaryPricePressureBias = 0;
         config.secondaryAssetPreferencePressureBias = 0;
         config.secondaryVolatilityPressureBias = 0;
         config.secondaryLiquidityPressureBias = 0;
         config.secondaryExecutionAggressionPressureBias = 0;
+        config.secondaryNewsActivityPressureBias = 0;
         config.maxOrderQuantity = maxOrderQuantity;
         config.orderTtlSeconds = 3_000;
         config.updatedAt = updatedAt == null ? LocalDateTime.now() : updatedAt;
@@ -127,13 +135,15 @@ public class StockAutoMarketConfig {
             Integer assetPreference,
             Integer volatility,
             Integer liquidity,
-            Integer executionAggression
+            Integer executionAggression,
+            Integer newsActivity
     ) {
         primaryPricePressureBias = valueOrCurrent(price, primaryPricePressureBias);
         primaryAssetPreferencePressureBias = valueOrCurrent(assetPreference, primaryAssetPreferencePressureBias);
         primaryVolatilityPressureBias = valueOrCurrent(volatility, primaryVolatilityPressureBias);
         primaryLiquidityPressureBias = valueOrCurrent(liquidity, primaryLiquidityPressureBias);
         primaryExecutionAggressionPressureBias = valueOrCurrent(executionAggression, primaryExecutionAggressionPressureBias);
+        primaryNewsActivityPressureBias = valueOrCurrent(newsActivity, primaryNewsActivityPressureBias);
     }
 
     public void updatePrimaryRegimeCountWeights(
@@ -154,13 +164,15 @@ public class StockAutoMarketConfig {
             Integer assetPreference,
             Integer volatility,
             Integer liquidity,
-            Integer executionAggression
+            Integer executionAggression,
+            Integer newsActivity
     ) {
         secondaryPricePressureBias = valueOrCurrent(price, secondaryPricePressureBias);
         secondaryAssetPreferencePressureBias = valueOrCurrent(assetPreference, secondaryAssetPreferencePressureBias);
         secondaryVolatilityPressureBias = valueOrCurrent(volatility, secondaryVolatilityPressureBias);
         secondaryLiquidityPressureBias = valueOrCurrent(liquidity, secondaryLiquidityPressureBias);
         secondaryExecutionAggressionPressureBias = valueOrCurrent(executionAggression, secondaryExecutionAggressionPressureBias);
+        secondaryNewsActivityPressureBias = valueOrCurrent(newsActivity, secondaryNewsActivityPressureBias);
     }
 
     private int valueOrCurrent(Integer value, Integer current) {

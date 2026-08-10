@@ -15,6 +15,7 @@ public record AutoMarketDailyRegimeResponse(
         int volatilityPressure,
         int liquidityPressure,
         int executionAggressionPressure,
+        int newsActivityPressure,
         String seed,
         AutoMarketRegimeModifierResponse currentModifier,
         LocalDateTime createdAt,
@@ -32,11 +33,38 @@ public record AutoMarketDailyRegimeResponse(
             String symbol,
             LocalDate simulationTradeDate,
             String regimePhase,
+            String sourceRegimePhase,
+            int dailyApplicationCount,
+            int preparedRegimeSlotCount,
             int pricePressure,
             int assetPreferencePressure,
             int volatilityPressure,
             int liquidityPressure,
             int executionAggressionPressure,
+            String seed,
+            AutoMarketRegimeModifierResponse currentModifier,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) {
+        this(
+                symbol, simulationTradeDate, regimePhase, sourceRegimePhase,
+                dailyApplicationCount, preparedRegimeSlotCount,
+                pricePressure, assetPreferencePressure, volatilityPressure,
+                liquidityPressure, executionAggressionPressure, 0,
+                seed, currentModifier, createdAt, updatedAt
+        );
+    }
+
+    public AutoMarketDailyRegimeResponse(
+            String symbol,
+            LocalDate simulationTradeDate,
+            String regimePhase,
+            int pricePressure,
+            int assetPreferencePressure,
+            int volatilityPressure,
+            int liquidityPressure,
+            int executionAggressionPressure,
+            int newsActivityPressure,
             String seed,
             AutoMarketRegimeModifierResponse currentModifier,
             LocalDateTime createdAt,
@@ -54,10 +82,33 @@ public record AutoMarketDailyRegimeResponse(
                 volatilityPressure,
                 liquidityPressure,
                 executionAggressionPressure,
+                newsActivityPressure,
                 seed,
                 currentModifier,
                 createdAt,
                 updatedAt
+        );
+    }
+
+    public AutoMarketDailyRegimeResponse(
+            String symbol,
+            LocalDate simulationTradeDate,
+            String regimePhase,
+            int pricePressure,
+            int assetPreferencePressure,
+            int volatilityPressure,
+            int liquidityPressure,
+            int executionAggressionPressure,
+            String seed,
+            AutoMarketRegimeModifierResponse currentModifier,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt
+    ) {
+        this(
+                symbol, simulationTradeDate, regimePhase, regimePhase, 0, 0,
+                pricePressure, assetPreferencePressure, volatilityPressure,
+                liquidityPressure, executionAggressionPressure, 0,
+                seed, currentModifier, createdAt, updatedAt
         );
     }
 
@@ -74,6 +125,7 @@ public record AutoMarketDailyRegimeResponse(
                 volatilityPressure,
                 liquidityPressure,
                 executionAggressionPressure,
+                newsActivityPressure,
                 seed,
                 modifier,
                 createdAt,
