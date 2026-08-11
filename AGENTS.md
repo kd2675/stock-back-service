@@ -85,7 +85,7 @@
 ## Operational Notes
 
 - 포트: `local/dev 20480`, `prod 10480`, `test 30480`
-- 기본 로컬 개발은 `local-direct` profile이며 Eureka/Discovery를 끄고 auth-back-server를 `STOCK_AUTH_BASE_URL`로 직접 호출합니다.
+- 기본 로컬 개발은 `local-direct` profile이며 `127.0.0.1`에만 바인딩하고 Eureka/Discovery를 끈 뒤 auth-back-server를 `STOCK_AUTH_BASE_URL`로 직접 호출합니다.
 - Gateway/Eureka 경유로 되돌릴 때는 기존 `local` profile을 사용합니다.
 - 공통 응답은 `web-common-core`의 `ResponseDataDTO`, `ResponseErrorDTO`를 사용합니다.
 - 인증/사용자 식별은 Gateway가 주입한 헤더와 `auth-common-core`를 기준으로 붙입니다.

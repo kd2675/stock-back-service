@@ -116,7 +116,7 @@ scripts/stock-smoke.sh
 ## Local Direct / Gateway 전환
 
 - 기본 활성 profile은 `local-direct`입니다.
-- `local-direct`는 `local` DB/Redis 설정을 재사용하면서 Eureka 등록/탐색을 끕니다.
+- `local-direct`는 `local` DB/Redis 설정을 재사용하면서 Eureka 등록/탐색을 끄고 `127.0.0.1`에만 바인딩합니다.
 - `local-direct`에서 `auth-common-core`의 `UserServiceClient`는 `STOCK_AUTH_BASE_URL`로 직접 auth-back-server를 호출합니다. 기본값은 `http://localhost:9000`입니다.
 - Gateway/Eureka 경유로 되돌리려면 `local` profile을 사용합니다.
 

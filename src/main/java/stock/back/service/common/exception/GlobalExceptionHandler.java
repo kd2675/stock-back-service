@@ -5,7 +5,10 @@ import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindingResult;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -49,6 +52,24 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(
                 ResponseErrorDTO.of(Code.DATA_ACCESS_ERROR, "Database query timed out"),
                 Code.DATA_ACCESS_ERROR.getHttpStatus()
+        );
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ResponseErrorDTO> handleMethodNotAllowed(HttpRequestMethodNotSupportedException ex) {
+        log.warn("Stock API method not allowed: method={}, supported={}", ex.getMethod(), ex.getSupportedHttpMethods());
+        return new ResponseEntity<>(
+                ResponseErrorDTO.of(Code.METHOD_NOT_ALLOWED, "HTTP method not allowed"),
+                HttpStatus.METHOD_NOT_ALLOWED
+        );
+    }
+
+    @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
+    public ResponseEntity<ResponseErrorDTO> handleEndpointNotFound(Exception ex) {
+        log.warn("Stock endpoint not found: {}", ex.getMessage());
+        return new ResponseEntity<>(
+                ResponseErrorDTO.of(Code.NOT_FOUND, "Endpoint not found"),
+                HttpStatus.NOT_FOUND
         );
     }
 
