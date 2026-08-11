@@ -89,6 +89,8 @@ class StockBackApiSurfaceContractTest {
             "POST /api/stock/v1/markets/admin/scaled-market/contracts/{contractVersion}/share-rebase-plans",
             "POST /api/stock/v1/markets/admin/scaled-market/contracts/{contractVersion}/symbols/{symbol}/promote-mature",
             "GET /api/stock/v1/markets/admin/scaled-market/overview",
+            "POST /api/stock/v1/markets/admin/scaled-market/population-expansions",
+            "GET /api/stock/v1/markets/admin/scaled-market/population-expansions/{expansionId}",
             "GET /api/stock/v1/markets/admin/scaled-market/price-capital-rebase-plans/{planId}",
             "POST /api/stock/v1/markets/admin/scaled-market/price-capital-rebase-plans/{planId}/schedule",
             "GET /api/stock/v1/markets/admin/scaled-market/liquidity-distribution-plans/{planId}",

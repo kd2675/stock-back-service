@@ -32,7 +32,6 @@ import stock.back.service.market.vo.ScaledMarketRoleCapacityScheduleRequest;
 public class ScaledMarketRoleCapacityPlanService {
 
     private static final String ROLE_CAPACITY = "MARKET_ROLE_CAPACITY";
-    private static final int EXPECTED_INSTITUTION_PORTFOLIO_COUNT = 4;
     private static final BigDecimal ONE = new BigDecimal("1.000000");
     private static final BigDecimal MAX_LP_LOSS_NAV_RATE =
             new BigDecimal("0.1000000000");
@@ -1250,11 +1249,9 @@ public class ScaledMarketRoleCapacityPlanService {
                         rs.getLong("policy_version")
                 ))
                 .list();
-        if (portfolios.size()
-                != EXPECTED_INSTITUTION_PORTFOLIO_COUNT) {
+        if (portfolios.isEmpty()) {
             throw StockException.conflict(
-                    "Exactly four ACTIVE LIVE institution portfolios are "
-                            + "required"
+                    "At least one ACTIVE LIVE institution portfolio is required"
             );
         }
         return portfolios;
@@ -1368,7 +1365,9 @@ public class ScaledMarketRoleCapacityPlanService {
                         baseWeight,
                         maxAllocation,
                         target.targetDailyVolume(),
-                        style.dailyParticipationRate(),
+                        source == null
+                                ? style.dailyParticipationRate()
+                                : source.dailyParticipationRate(),
                         source == null
                                 ? BigDecimal.ZERO.setScale(6)
                                 : source.minPortfolioAllocationRate(),

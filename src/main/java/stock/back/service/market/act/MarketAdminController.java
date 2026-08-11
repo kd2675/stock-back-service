@@ -17,6 +17,7 @@ import stock.back.service.market.biz.ScaledMarketContractScheduleService;
 import stock.back.service.market.biz.ScaledMarketContractQueryService;
 import stock.back.service.market.biz.ScaledMarketLiquidityDistributionPlanService;
 import stock.back.service.market.biz.ScaledMarketPriceCapitalRebasePlanService;
+import stock.back.service.market.biz.ScaledMarketPopulationExpansionService;
 import stock.back.service.market.biz.ScaledMarketRebasePreviewService;
 import stock.back.service.market.biz.ScaledMarketRoleCapacityPlanService;
 import stock.back.service.market.biz.ScaledMarketRoleRedistributionPlanService;
@@ -41,6 +42,8 @@ import stock.back.service.market.vo.ScaledMarketLiquidityDistributionScheduleReq
 import stock.back.service.market.vo.ScaledMarketPriceCapitalRebasePlanRequest;
 import stock.back.service.market.vo.ScaledMarketPriceCapitalRebasePlanResponse;
 import stock.back.service.market.vo.ScaledMarketPriceCapitalRebaseScheduleRequest;
+import stock.back.service.market.vo.ScaledMarketPopulationExpansionRequest;
+import stock.back.service.market.vo.ScaledMarketPopulationExpansionResponse;
 import stock.back.service.market.vo.ScaledMarketRebasePreviewResponse;
 import stock.back.service.market.vo.ScaledMarketRoleCapacityPlanRequest;
 import stock.back.service.market.vo.ScaledMarketRoleCapacityPlanResponse;
@@ -72,6 +75,8 @@ public class MarketAdminController {
     private final ScaledMarketShareRebasePlanService scaledMarketShareRebasePlanService;
     private final ScaledMarketPriceCapitalRebasePlanService
             scaledMarketPriceCapitalRebasePlanService;
+    private final ScaledMarketPopulationExpansionService
+            scaledMarketPopulationExpansionService;
     private final ScaledMarketRoleCapacityPlanService
             scaledMarketRoleCapacityPlanService;
     private final ScaledMarketRoleRedistributionPlanService
@@ -82,6 +87,28 @@ public class MarketAdminController {
     @GetMapping("/admin/scaled-market/overview")
     public ResponseDataDTO<ScaledMarketOverviewResponse> getScaledMarketOverview() {
         return ResponseDataDTO.of(scaledMarketContractQueryService.getOverview());
+    }
+
+    @PostMapping("/admin/scaled-market/population-expansions")
+    public ResponseDataDTO<ScaledMarketPopulationExpansionResponse>
+    expandScaledMarketPopulation(
+            @RequestBody ScaledMarketPopulationExpansionRequest request,
+            UserContext userContext
+    ) {
+        return ResponseDataDTO.of(
+                scaledMarketPopulationExpansionService.expand(
+                        request,
+                        userContext.getUserKey()
+                )
+        );
+    }
+
+    @GetMapping("/admin/scaled-market/population-expansions/{expansionId}")
+    public ResponseDataDTO<ScaledMarketPopulationExpansionResponse>
+    getScaledMarketPopulationExpansion(@PathVariable long expansionId) {
+        return ResponseDataDTO.of(
+                scaledMarketPopulationExpansionService.get(expansionId)
+        );
     }
 
     @PostMapping(

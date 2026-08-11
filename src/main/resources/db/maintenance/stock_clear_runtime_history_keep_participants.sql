@@ -35,6 +35,8 @@ TRUNCATE TABLE stock_corporate_action_processing;
 TRUNCATE TABLE stock_corporate_action_entitlement;
 TRUNCATE TABLE stock_execution;
 TRUNCATE TABLE stock_execution_account_day_summary;
+TRUNCATE TABLE stock_account_asset_transfer;
+TRUNCATE TABLE stock_market_population_expansion;
 TRUNCATE TABLE stock_account_cash_flow;
 TRUNCATE TABLE stock_auto_participant_cash_flow_run;
 TRUNCATE TABLE stock_auto_participant_order_budget;

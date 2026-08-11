@@ -54,12 +54,24 @@ class StockBackAuthorizationBoundaryTest {
                 .addFilters(requirePrincipalRoleFilter.getFilter())
                 .build();
         ensureExecutionAccountDaySummaryTable();
+        ensureAccountAssetTransferTable();
         ensureAutoParticipantBehaviorStateTables();
         ensureMarketRoleTables();
         ensureScaledMarketListingStagingTables();
         ensureMarketFlowSnapshotTables();
         cleanAdminMarketTestData();
         ensureDefaultVirtualMarketData();
+    }
+
+    private void ensureAccountAssetTransferTable() {
+        jdbcTemplate.execute("""
+                create table if not exists stock_account_asset_transfer (
+                    source_account_id bigint not null,
+                    target_account_id bigint not null,
+                    transfer_amount decimal(24, 2) not null
+                )
+                """);
+        jdbcTemplate.update("delete from stock_account_asset_transfer");
     }
 
     private void ensureScaledMarketListingStagingTables() {

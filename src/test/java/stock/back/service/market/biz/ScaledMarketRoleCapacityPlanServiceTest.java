@@ -230,6 +230,44 @@ class ScaledMarketRoleCapacityPlanServiceTest {
     }
 
     @Test
+    void createDraft_twelveInstitutions_preservesExistingMandateRates() {
+        for (int index = 0; index < 8; index++) {
+            seedInstitution(
+                    101L + index,
+                    3101L + index,
+                    "INST-X-" + (index + 1),
+                    STYLES.get(index % STYLES.size())
+            );
+        }
+        jdbcTemplate.update(
+                """
+                update stock_institution_symbol_mandate
+                   set daily_participation_rate = 0.012345
+                 where portfolio_id = 91
+                   and symbol = 'TEST001'
+                """
+        );
+
+        var plan = service.createDraft(
+                CONTRACT_VERSION,
+                new ScaledMarketRoleCapacityPlanRequest(
+                        PRICE_PLAN_ID,
+                        "support expanded institution population"
+                ),
+                "admin-user"
+        );
+
+        assertThat(plan.targetInstitutionPortfolioCount()).isEqualTo(12);
+        assertThat(plan.targetInstitutionMandateCount()).isEqualTo(24);
+        assertThat(plan.institutions())
+                .filteredOn(capacity -> capacity.portfolioId() == 91L
+                        && "TEST001".equals(capacity.symbol()))
+                .singleElement()
+                .extracting(capacity -> capacity.targetDailyParticipationRate())
+                .isEqualTo(new BigDecimal("0.012345"));
+    }
+
+    @Test
     void createAndSchedule_postBaselineLpUsesProvisioningOpeningNav() {
         jdbcTemplate.update(
                 """

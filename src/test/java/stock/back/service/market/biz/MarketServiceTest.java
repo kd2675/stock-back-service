@@ -1222,6 +1222,13 @@ class MarketServiceTest {
                 )
                 """);
         template.execute("""
+                create table stock_account_asset_transfer (
+                    source_account_id bigint not null,
+                    target_account_id bigint not null,
+                    transfer_amount decimal(24, 2) not null
+                )
+                """);
+        template.execute("""
                 create table stock_corporate_action_entitlement (
                     account_id bigint not null,
                     subscribed_cash_amount decimal(19, 2),

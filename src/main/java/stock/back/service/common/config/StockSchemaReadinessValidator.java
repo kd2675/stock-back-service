@@ -916,6 +916,15 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("chk_stock_auto_profile_inventory_mode", Set.of("signal_driven"))
     );
     private static final Map<String, Set<String>> REQUIRED_INDEXES = Map.ofEntries(
+            Map.entry("stock_market_population_expansion", Set.of(
+                    "uk_stock_market_population_expansion_target",
+                    "idx_stock_market_population_expansion_date"
+            )),
+            Map.entry("stock_account_asset_transfer", Set.of(
+                    "uk_stock_account_asset_transfer_allocation",
+                    "idx_stock_account_asset_transfer_source",
+                    "idx_stock_account_asset_transfer_target"
+            )),
             Map.entry("stock_account_cash_flow", Set.of(
                     "idx_stock_account_cash_flow_account_id",
                     "idx_stock_account_cash_flow_corporate_action"
@@ -2110,6 +2119,19 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
         ));
         requirements.put("stock_account_cash_flow", Set.of(
                 "corporate_action_id", "corporate_action_entitlement_id", "effective_business_date"
+        ));
+        requirements.put("stock_market_population_expansion", Set.of(
+                "expansion_id", "contract_version",
+                "source_auto_participant_count", "target_auto_participant_count",
+                "source_institution_portfolio_count", "target_institution_portfolio_count",
+                "auto_cash_amount", "auto_holding_quantity", "auto_holding_cost_amount",
+                "institution_cash_amount", "institution_holding_quantity",
+                "institution_holding_cost_amount", "effective_business_date", "status"
+        ));
+        requirements.put("stock_account_asset_transfer", Set.of(
+                "transfer_id", "expansion_id", "source_account_id", "target_account_id",
+                "participant_category", "symbol", "quantity", "average_price",
+                "transfer_amount", "effective_business_date"
         ));
         requirements.put("portfolio_snapshot", Set.of(
                 "close_cycle_id", "close_run_id", "pending_subscription_asset",

@@ -273,17 +273,31 @@ final class AutoParticipantAggregateQuerySupport {
             Map<Long, T> targetByAccountId
     ) {
         jdbcClient.sql("""
-                        select account_id,
-                               sum(case
-                                       when flow_type = 'DEPOSIT' and reason <> 'DIVIDEND_PAYMENT' then amount
-                                       when flow_type = 'WITHDRAW' and reason <> 'CAPITAL_INCREASE_SUBSCRIPTION' then -amount
-                                       else 0
-                                   end) as net_cash_flow
-                          from stock_account_cash_flow
-                         where account_id in (:accountIds)
-                           and ((flow_type = 'WITHDRAW' and reason <> 'CAPITAL_INCREASE_SUBSCRIPTION')
-                               or (flow_type = 'DEPOSIT' and reason <> 'DIVIDEND_PAYMENT'))
-                         group by account_id
+                        select flow.account_id,
+                               sum(flow.net_cash_flow) as net_cash_flow
+                          from (
+                               select account_id,
+                                      case
+                                          when flow_type = 'DEPOSIT' and reason <> 'DIVIDEND_PAYMENT' then amount
+                                          when flow_type = 'WITHDRAW' and reason <> 'CAPITAL_INCREASE_SUBSCRIPTION' then -amount
+                                          else 0
+                                      end as net_cash_flow
+                                 from stock_account_cash_flow
+                                where account_id in (:accountIds)
+                                  and ((flow_type = 'WITHDRAW' and reason <> 'CAPITAL_INCREASE_SUBSCRIPTION')
+                                      or (flow_type = 'DEPOSIT' and reason <> 'DIVIDEND_PAYMENT'))
+                               union all
+                               select target_account_id as account_id,
+                                      transfer_amount as net_cash_flow
+                                 from stock_account_asset_transfer
+                                where target_account_id in (:accountIds)
+                               union all
+                               select source_account_id as account_id,
+                                      -transfer_amount as net_cash_flow
+                                 from stock_account_asset_transfer
+                                where source_account_id in (:accountIds)
+                          ) flow
+                         group by flow.account_id
                         """)
                 .param("accountIds", accountIds)
                 .query(rs -> {
