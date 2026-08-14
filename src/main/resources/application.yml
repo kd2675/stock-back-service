@@ -71,7 +71,7 @@ stock:
     default-max-attempts: ${STOCK_BATCH_SIGNAL_DEFAULT_MAX_ATTEMPTS:12}
   simulation-clock:
     base-date: ${STOCK_SIMULATION_BASE_DATE:}
-    real-seconds-per-day: ${STOCK_SIMULATION_REAL_SECONDS_PER_DAY:7200}
+    real-seconds-per-day: ${STOCK_SIMULATION_REAL_SECONDS_PER_DAY:43200}
     stale-after-seconds: ${STOCK_SIMULATION_STALE_AFTER_SECONDS:30}
   market-session:
     open-time: ${STOCK_MARKET_SESSION_OPEN_TIME:06:00}

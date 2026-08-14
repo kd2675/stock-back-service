@@ -10,11 +10,14 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -43,8 +46,23 @@ public class ScaledMarketPopulationExpansionService {
             "INSTITUTIONAL_INVESTOR";
     private static final String MARKET_ROLE_TRANSFER =
             "MARKET_ROLE_TRANSFER";
-    private static final int MAX_AUTO_PARTICIPANTS = 5_000;
+    private static final String SYSTEM_CUSTODY_USER_KEY =
+            "stock-system-custody";
+    private static final int MAX_AUTO_PARTICIPANTS = 150_000;
+    private static final int REQUIRED_REAL_SECONDS_PER_SIMULATION_DAY = 43_200;
     private static final int MAX_INSTITUTION_PORTFOLIOS = 100;
+    private static final int EXPECTED_AUTO_PROFILE_COUNT = 27;
+    private static final long REPRESENTED_RETAIL_POPULATION = 150_000L;
+    /**
+     * One percent of the Bank of Korea 2025 year-end household and nonprofit
+     * assets in resident-issued shares and equity interests (KRW 1,227.069tn).
+     */
+    private static final BigDecimal SCALED_HOUSEHOLD_RESIDENT_EQUITY_AUM =
+            new BigDecimal("12270690000000.00");
+    private static final String LEGACY_PROFILE_COHORT_MODEL =
+            "PROFILE_COHORT_EXECUTION_SHARDS";
+    private static final String ACTUAL_ACCOUNT_PROFILE_COHORT_MODEL =
+            "ACTUAL_ACCOUNT_PROFILE_PARTITIONS";
     private static final BigDecimal ZERO_MONEY =
             BigDecimal.ZERO.setScale(2);
 
@@ -85,10 +103,10 @@ public class ScaledMarketPopulationExpansionService {
                 marketLedgerFreezeGuard.acquireJdbcPreOpenMutationPermit(
                         "scaled-market population expansion"
                 );
-        LocalDateTime now = simulationClockService.currentSnapshot()
-                .simulationDateTime();
+        var clockSnapshot = simulationClockService.currentSnapshot();
+        LocalDateTime now = clockSnapshot.simulationDateTime();
         ActiveContract contract = lockActiveContract();
-
+        requireActiveAutoAccountIdentityMatches();
         ScaledMarketPopulationExpansionResponse completed =
                 findCompleted(
                         contract.contractVersion(),
@@ -96,44 +114,140 @@ public class ScaledMarketPopulationExpansionService {
                         request.targetInstitutionPortfolioCount()
                 );
         if (completed != null) {
-            requireCompletedRuntimeMatches(completed);
+            if ("COMPLETED".equals(completed.status())) {
+                requireCompletedRuntimeMatches(completed);
+                requireCompletedCapitalMatches(
+                        contract.contractVersion(),
+                        request.targetAutoParticipantAum()
+                );
+                if (!profileCohortContractMatches(
+                        contract.contractVersion(),
+                        completed.targetAutoParticipantCount(),
+                        completed.targetAutoParticipantAum()
+                )) {
+                    throw StockException.conflict(
+                            "Completed population expansion is missing its immutable profile-cohort contract"
+                    );
+                }
+            }
             return completed;
         }
 
-        List<AutoSource> autoSources = lockAutoSources();
-        List<InstitutionSource> institutionSources =
-                lockInstitutionSources();
-        requireExpandableCounts(request, autoSources, institutionSources);
+        requireSupportedSimulationRate(
+                request.targetAutoParticipantCount(),
+                clockSnapshot.realSecondsPerSimulationDay()
+        );
+
+        BigDecimal manualParticipantAum = currentManualParticipantMarketAum();
+        BigDecimal targetAutoParticipantAum = resolveTargetAutoParticipantAum(
+                request.targetAutoParticipantAum(),
+                manualParticipantAum
+        );
+
+        int sourceAutoCount = activeAutoParticipantCount();
+        int sourceInstitutionCount = activeInstitutionPortfolioCount();
+        boolean expandInstitutions = request.targetInstitutionPortfolioCount()
+                > sourceInstitutionCount;
+        List<InstitutionSource> institutionSources = expandInstitutions
+                ? lockInstitutionSources()
+                : List.of();
+        requireExpandableCounts(request, sourceAutoCount, sourceInstitutionCount);
         RoleCapacityHeader roleCapacityHeader = lockRoleCapacityHeader(
                 contract.roleCapacityPlanId()
         );
         requireRoleCapacityMatchesRuntime(
                 roleCapacityHeader,
-                institutionSources
+                expandInstitutions
+                        ? institutionSources.stream()
+                                .map(InstitutionSource::portfolioId)
+                                .toList()
+                        : activeInstitutionPortfolioIds(),
+                sourceInstitutionCount
         );
 
+        List<AutoSource> autoSources = lockAutoSources();
         List<Long> sourceAccountIds = new ArrayList<>();
         autoSources.stream().map(AutoSource::accountId)
                 .forEach(sourceAccountIds::add);
-        institutionSources.stream().map(InstitutionSource::accountId)
-                .forEach(sourceAccountIds::add);
+        if (expandInstitutions) {
+            institutionSources.stream().map(InstitutionSource::accountId)
+                    .forEach(sourceAccountIds::add);
+        }
+        CustodyAccount custodyAccount = lockSystemCustodyAccount();
+        sourceAccountIds.add(custodyAccount.accountId());
         requireTransferReady(sourceAccountIds);
 
-        AssetTotals autoBefore = totals(
-                autoSources.stream().map(AutoSource::accountId).toList()
-        );
-        AssetTotals institutionBefore = totals(
-                institutionSources.stream()
-                        .map(InstitutionSource::accountId)
-                        .toList()
-        );
+        List<AssetTransferDraft> transfers = new ArrayList<>();
+
+        if (request.targetAutoParticipantCount() == MAX_AUTO_PARTICIPANTS) {
+            requirePreparedAutoAumMatchesTarget(
+                    autoSources,
+                    targetAutoParticipantAum
+            );
+            updatePopulationCapitalContract(
+                    contract,
+                    targetAutoParticipantAum,
+                    now
+            );
+        } else {
+            normalizeAutoParticipantAum(
+                    autoSources,
+                    custodyAccount,
+                    targetAutoParticipantAum,
+                    contract,
+                    effectiveBusinessDate,
+                    actor,
+                    now,
+                    transfers
+            );
+        }
+        autoSources = lockAutoSources();
+        AssetTotals autoBefore = totals(autoSources.stream()
+                .map(AutoSource::accountId)
+                .toList());
+        AssetTotals institutionBefore = totals(activeInstitutionAccountIds());
         BigDecimal recurringCashBefore = totalRecurringCash();
         BigDecimal institutionBuildParticipationBefore =
                 totalInstitutionBuildParticipation();
         BigDecimal institutionMandateParticipationBefore =
                 totalInstitutionMandateParticipation();
 
-        List<AssetTransferDraft> transfers = new ArrayList<>();
+        if (request.targetAutoParticipantCount() == MAX_AUTO_PARTICIPANTS) {
+            if (expandInstitutions) {
+                throw StockException.conflict(
+                        "The 150000-account preparation keeps institution portfolios unchanged"
+                );
+            }
+            long expansionId = insertPreparedExpansion(
+                    contract.contractVersion(),
+                    autoSources.size(),
+                    request.targetAutoParticipantCount(),
+                    sourceInstitutionCount,
+                    request.targetInstitutionPortfolioCount(),
+                    targetAutoParticipantAum,
+                    autoBefore,
+                    institutionBefore,
+                    effectiveBusinessDate,
+                    reason,
+                    actor,
+                    now
+            );
+            insertPopulationExpansionWork(
+                    expansionId,
+                    autoSources,
+                    request.targetAutoParticipantCount(),
+                    now
+            );
+            snapshotPopulationExpansionHoldings(expansionId, autoSources);
+            insertAssetTransfers(
+                    expansionId,
+                    transfers,
+                    effectiveBusinessDate,
+                    now
+            );
+            return requireCompleted(expansionId);
+        }
+
         expandAutoParticipants(
                 autoSources,
                 request.targetAutoParticipantCount(),
@@ -142,15 +256,27 @@ public class ScaledMarketPopulationExpansionService {
                 now,
                 transfers
         );
-        expandInstitutionPortfolios(
-                contract,
-                institutionSources,
-                request.targetInstitutionPortfolioCount(),
+        if (expandInstitutions) {
+            expandInstitutionPortfolios(
+                    contract,
+                    institutionSources,
+                    request.targetInstitutionPortfolioCount(),
+                    effectiveBusinessDate,
+                    actor,
+                    reason,
+                    now,
+                    transfers
+            );
+        }
+
+        List<AutoSource> expandedAutoSources = lockAutoSources();
+        configureProfileCohorts(
+                expandedAutoSources,
+                contract.contractVersion(),
                 effectiveBusinessDate,
-                actor,
-                reason,
-                now,
-                transfers
+                manualParticipantAum,
+                targetAutoParticipantAum,
+                now
         );
 
         updatePopulationContract(
@@ -158,13 +284,17 @@ public class ScaledMarketPopulationExpansionService {
                 request.targetAutoParticipantCount(),
                 now
         );
-        updateRoleCapacityHeader(
-                contract.roleCapacityPlanId(),
-                request.targetInstitutionPortfolioCount()
-        );
+        if (expandInstitutions) {
+            updateRoleCapacityHeader(
+                    contract.roleCapacityPlanId(),
+                    request.targetInstitutionPortfolioCount()
+            );
+        }
 
         requireFinalReconciliation(
                 request,
+                contract.contractVersion(),
+                targetAutoParticipantAum,
                 autoBefore,
                 institutionBefore,
                 recurringCashBefore,
@@ -177,8 +307,9 @@ public class ScaledMarketPopulationExpansionService {
                 contract.contractVersion(),
                 autoSources.size(),
                 request.targetAutoParticipantCount(),
-                institutionSources.size(),
+                sourceInstitutionCount,
                 request.targetInstitutionPortfolioCount(),
+                targetAutoParticipantAum,
                 autoBefore,
                 institutionBefore,
                 effectiveBusinessDate,
@@ -218,12 +349,79 @@ public class ScaledMarketPopulationExpansionService {
                 > MAX_AUTO_PARTICIPANTS
                 || request.targetInstitutionPortfolioCount() <= 0
                 || request.targetInstitutionPortfolioCount()
-                > MAX_INSTITUTION_PORTFOLIOS) {
+                > MAX_INSTITUTION_PORTFOLIOS
+                || (request.targetAutoParticipantAum() != null
+                && request.targetAutoParticipantAum().signum() <= 0)
+                ) {
             throw StockException.badRequest(
-                    "Target auto participants must be 1-5000 and target "
-                            + "institution portfolios must be 1-100"
+                    "Target automatic-participant accounts must be 1-150000 and target "
+                            + "institution portfolios must be 1-100; optional "
+                            + "auto-participant AUM must be positive"
             );
         }
+    }
+
+    private void requireSupportedSimulationRate(
+            int targetAutoParticipantCount,
+            int realSecondsPerSimulationDay
+    ) {
+        if (targetAutoParticipantCount >= 1_500
+                && realSecondsPerSimulationDay
+                < REQUIRED_REAL_SECONDS_PER_SIMULATION_DAY) {
+            throw StockException.conflict(
+                    "The 150000-account runtime requires at least 43200 real seconds per simulation day: current="
+                            + realSecondsPerSimulationDay
+            );
+        }
+    }
+
+    private BigDecimal resolveTargetAutoParticipantAum(
+            BigDecimal requestedTargetAum,
+            BigDecimal manualParticipantAum
+    ) {
+        BigDecimal manualAum = money(manualParticipantAum);
+        BigDecimal target = money(
+                SCALED_HOUSEHOLD_RESIDENT_EQUITY_AUM.subtract(manualAum)
+        );
+        if (target.signum() <= 0) {
+            throw StockException.conflict(
+                    "The 1/100 scaled household resident-equity AUM must exceed the active manual-participant AUM: scaled="
+                            + SCALED_HOUSEHOLD_RESIDENT_EQUITY_AUM
+                            + ", manual=" + manualAum
+            );
+        }
+        if (requestedTargetAum != null
+                && money(requestedTargetAum).compareTo(target) != 0) {
+            throw StockException.conflict(
+                    "Automatic-program AUM is derived from the 1/100 household resident-equity AUM minus active manual-participant AUM: expected="
+                            + target + ", requested=" + money(requestedTargetAum)
+            );
+        }
+        return target;
+    }
+
+    private BigDecimal currentManualParticipantMarketAum() {
+        return money(jdbcClient.sql(
+                        """
+                        select coalesce(sum(account.cash_balance), 0)
+                               + coalesce((
+                                   select sum(holding.quantity * coalesce(
+                                       price.current_price, holding.average_price, 0
+                                   ))
+                                     from stock_holding holding
+                                     join stock_account holding_account
+                                       on holding_account.id = holding.account_id
+                                      and holding_account.status = 'ACTIVE'
+                                      and holding_account.participant_category = 'MANUAL_PARTICIPANT'
+                                     left join stock_price price on price.symbol = holding.symbol
+                               ), 0) as total_aum
+                          from stock_account account
+                         where account.status = 'ACTIVE'
+                           and account.participant_category = 'MANUAL_PARTICIPANT'
+                        """
+                )
+                .query(BigDecimal.class)
+                .single());
     }
 
     private String normalizeActor(String value) {
@@ -232,6 +430,39 @@ public class ScaledMarketPopulationExpansionService {
             return "SYSTEM";
         }
         return trimToLength(normalized, 64);
+    }
+
+    private void requireCompletedCapitalMatches(
+            long contractVersion,
+            BigDecimal requestedTargetAum
+    ) {
+        if (requestedTargetAum == null) {
+            return;
+        }
+        Map<String, Object> capital = jdbcClient.sql(
+                        """
+                        select target_auto_participant_aum as target_aum,
+                               capital_basis
+                          from stock_auto_participant_population_contract
+                         where contract_version = :contractVersion
+                        """
+                )
+                .param("contractVersion", contractVersion)
+                .query()
+                .singleRow();
+        BigDecimal targetAum = money(
+                (BigDecimal) capital.get("target_aum")
+        );
+        if (targetAum.compareTo(money(requestedTargetAum)) != 0
+                || !"EXTERNAL_REFERENCE".equals(
+                capital.get("capital_basis")
+        )) {
+            throw StockException.conflict(
+                    "The completed population expansion used a different "
+                            + "capital contract; run an explicit capital "
+                            + "normalization before retrying"
+            );
+        }
     }
 
     private String normalizeReason(String value) {
@@ -245,7 +476,8 @@ public class ScaledMarketPopulationExpansionService {
     private ActiveContract lockActiveContract() {
         return jdbcClient.sql(
                         """
-                        select contract_version, role_capacity_plan_id
+                        select contract_version, role_capacity_plan_id,
+                               target_market_capitalization
                           from stock_scaled_market_contract
                          where status = 'ACTIVE'
                          for update
@@ -253,7 +485,8 @@ public class ScaledMarketPopulationExpansionService {
                 )
                 .query((rs, rowNum) -> new ActiveContract(
                         rs.getLong("contract_version"),
-                        rs.getLong("role_capacity_plan_id")
+                        rs.getLong("role_capacity_plan_id"),
+                        rs.getBigDecimal("target_market_capitalization")
                 ))
                 .optional()
                 .filter(contract -> contract.roleCapacityPlanId() > 0L)
@@ -297,6 +530,50 @@ public class ScaledMarketPopulationExpansionService {
                 ));
     }
 
+    private void requireActiveAutoAccountIdentityMatches() {
+        Map<String, Object> mismatches = jdbcClient.sql(
+                        """
+                        select (
+                                   select count(*)
+                                     from stock_auto_participant participant
+                                     left join stock_account account
+                                       on account.user_key = participant.user_key
+                                      and account.status = 'ACTIVE'
+                                      and account.participant_category = 'AUTO_PARTICIPANT'
+                                    where participant.enabled = true
+                                      and participant.withdrawn_at is null
+                                      and account.id is null
+                               ) as participant_without_account,
+                               (
+                                   select count(*)
+                                     from stock_account account
+                                     left join stock_auto_participant participant
+                                       on participant.user_key = account.user_key
+                                      and participant.enabled = true
+                                      and participant.withdrawn_at is null
+                                    where account.status = 'ACTIVE'
+                                      and account.participant_category = 'AUTO_PARTICIPANT'
+                                      and participant.user_key is null
+                               ) as account_without_participant
+                        """
+                )
+                .query()
+                .singleRow();
+        long participantWithoutAccount = ((Number) mismatches.get(
+                "participant_without_account"
+        )).longValue();
+        long accountWithoutParticipant = ((Number) mismatches.get(
+                "account_without_participant"
+        )).longValue();
+        if (participantWithoutAccount != 0L || accountWithoutParticipant != 0L) {
+            throw StockException.conflict(
+                    "Automatic-participant identity must be exactly one-to-one before population expansion: "
+                            + "participantWithoutActiveAccount=" + participantWithoutAccount
+                            + ", activeAccountWithoutParticipant=" + accountWithoutParticipant
+            );
+        }
+    }
+
     private String expansionSelect() {
         return """
                 select expansion_id, contract_version,
@@ -304,12 +581,14 @@ public class ScaledMarketPopulationExpansionService {
                        target_auto_participant_count,
                        source_institution_portfolio_count,
                        target_institution_portfolio_count,
+                       target_auto_participant_aum,
                        auto_cash_amount, auto_holding_quantity,
                        auto_holding_cost_amount,
                        institution_cash_amount,
                        institution_holding_quantity,
                        institution_holding_cost_amount,
-                       effective_business_date, status, change_reason,
+                       effective_business_date, status, source_work_count,
+                       completed_source_work_count, failure_message, change_reason,
                        created_by, created_at, completed_at
                   from stock_market_population_expansion
                 """;
@@ -326,6 +605,7 @@ public class ScaledMarketPopulationExpansionService {
                 rs.getInt("target_auto_participant_count"),
                 rs.getInt("source_institution_portfolio_count"),
                 rs.getInt("target_institution_portfolio_count"),
+                rs.getBigDecimal("target_auto_participant_aum"),
                 rs.getBigDecimal("auto_cash_amount"),
                 rs.getLong("auto_holding_quantity"),
                 rs.getBigDecimal("auto_holding_cost_amount"),
@@ -334,6 +614,9 @@ public class ScaledMarketPopulationExpansionService {
                 rs.getBigDecimal("institution_holding_cost_amount"),
                 rs.getObject("effective_business_date", LocalDate.class),
                 rs.getString("status"),
+                rs.getInt("source_work_count"),
+                rs.getInt("completed_source_work_count"),
+                rs.getString("failure_message"),
                 rs.getString("change_reason"),
                 rs.getString("created_by"),
                 rs.getObject("created_at", LocalDateTime.class),
@@ -445,23 +728,31 @@ public class ScaledMarketPopulationExpansionService {
 
     private void requireExpandableCounts(
             ScaledMarketPopulationExpansionRequest request,
-            List<AutoSource> autoSources,
-            List<InstitutionSource> institutionSources
+            int currentAutoCount,
+            int currentInstitutionCount
     ) {
-        if (autoSources.isEmpty()
-                || institutionSources.isEmpty()
+        if (currentAutoCount <= 0
+                || currentInstitutionCount <= 0
                 || request.targetAutoParticipantCount()
-                <= autoSources.size()
+                <= currentAutoCount
                 || request.targetInstitutionPortfolioCount()
-                <= institutionSources.size()) {
+                < currentInstitutionCount) {
             throw StockException.conflict(
-                    "Population expansion targets must exceed non-empty current populations"
+                    "Auto-participant target must exceed the current population, "
+                            + "and the institution target must not decrease"
             );
         }
-        if (request.targetInstitutionPortfolioCount()
-                % institutionSources.size() != 0) {
+        if (request.targetInstitutionPortfolioCount() > currentInstitutionCount
+                && request.targetInstitutionPortfolioCount()
+                % currentInstitutionCount != 0) {
             throw StockException.badRequest(
                     "Institution target must be an exact multiple of the current portfolio count"
+            );
+        }
+        if (request.targetAutoParticipantCount() >= EXPECTED_AUTO_PROFILE_COUNT
+                && activeAutoProfileCount() != EXPECTED_AUTO_PROFILE_COUNT) {
+            throw StockException.conflict(
+                    "Actual-account expansion requires all 27 profiles"
             );
         }
         Integer contractedAutoCount = jdbcClient.sql(
@@ -477,7 +768,7 @@ public class ScaledMarketPopulationExpansionService {
                 .query(Integer.class)
                 .single();
         if (contractedAutoCount == null
-                || contractedAutoCount != autoSources.size()) {
+                || contractedAutoCount != currentAutoCount) {
             throw StockException.conflict(
                     "Current auto participants do not match the ACTIVE population contract"
             );
@@ -509,22 +800,25 @@ public class ScaledMarketPopulationExpansionService {
 
     private void requireRoleCapacityMatchesRuntime(
             RoleCapacityHeader header,
-            List<InstitutionSource> institutionSources
+            List<Long> portfolioIds,
+            int currentInstitutionCount
     ) {
         int expectedMandates = Math.multiplyExact(
-                institutionSources.size(),
+                currentInstitutionCount,
                 header.liquidityMandateCount()
         );
         if (header.institutionPortfolioCount()
-                != institutionSources.size()
+                != currentInstitutionCount
                 || header.institutionMandateCount() != expectedMandates) {
             throw StockException.conflict(
                     "Institution runtime does not match the ACTIVE role-capacity plan"
             );
         }
-        List<Long> portfolioIds = institutionSources.stream()
-                .map(InstitutionSource::portfolioId)
-                .toList();
+        if (portfolioIds.size() != currentInstitutionCount) {
+            throw StockException.conflict(
+                    "Institution portfolio ids do not match the runtime count"
+            );
+        }
         MapSqlParameterSource parameters = new MapSqlParameterSource()
                 .addValue("portfolioIds", portfolioIds)
                 .addValue(
@@ -665,6 +959,430 @@ public class ScaledMarketPopulationExpansionService {
                 .single();
     }
 
+    private CustodyAccount lockSystemCustodyAccount() {
+        return jdbcClient.sql(
+                        """
+                        select id, cash_balance
+                          from stock_account
+                         where user_key = :userKey
+                           and status = 'ACTIVE'
+                           and participant_category = 'SYSTEM_CUSTODY'
+                         for update
+                        """
+                )
+                .param("userKey", SYSTEM_CUSTODY_USER_KEY)
+                .query((rs, rowNum) -> new CustodyAccount(
+                        rs.getLong("id"),
+                        money(rs.getBigDecimal("cash_balance"))
+                ))
+                .optional()
+                .orElseThrow(() -> StockException.conflict(
+                        "Active default SYSTEM_CUSTODY account is required "
+                                + "for auto-participant AUM normalization"
+                ));
+    }
+
+    private void normalizeAutoParticipantAum(
+            List<AutoSource> sources,
+            CustodyAccount custody,
+            BigDecimal targetAum,
+            ActiveContract contract,
+            LocalDate effectiveBusinessDate,
+            String actor,
+            LocalDateTime now,
+            List<AssetTransferDraft> transfers
+    ) {
+        List<Long> accountIds = sources.stream()
+                .map(AutoSource::accountId)
+                .toList();
+        List<AutoHoldingMarketRow> holdings = jdbcClient.sql(
+                        """
+                        select holding.account_id, holding.symbol,
+                               holding.quantity, holding.reserved_quantity,
+                               holding.average_price, price.current_price
+                          from stock_holding holding
+                          left join stock_price price
+                            on price.symbol = holding.symbol
+                         where holding.account_id in (:accountIds)
+                           and holding.quantity > 0
+                         order by holding.account_id, holding.symbol
+                         for update
+                        """
+                )
+                .param("accountIds", accountIds)
+                .query((rs, rowNum) -> new AutoHoldingMarketRow(
+                        rs.getLong("account_id"),
+                        rs.getString("symbol"),
+                        rs.getLong("quantity"),
+                        rs.getLong("reserved_quantity"),
+                        money(rs.getBigDecimal("average_price")),
+                        rs.getBigDecimal("current_price") == null
+                                ? null
+                                : money(rs.getBigDecimal("current_price"))
+                ))
+                .list();
+        if (holdings.stream().anyMatch(row -> row.currentPrice() == null
+                || row.currentPrice().signum() <= 0)) {
+            throw StockException.conflict(
+                    "Auto-participant AUM normalization requires a positive current price for every holding"
+            );
+        }
+        if (holdings.stream().anyMatch(row -> row.reservedQuantity() != 0L)) {
+            throw StockException.conflict(
+                    "Auto-participant AUM normalization requires zero reserved holdings"
+            );
+        }
+        BigDecimal sourceCash = sources.stream()
+                .map(AutoSource::cashBalance)
+                .map(this::money)
+                .reduce(ZERO_MONEY, BigDecimal::add);
+        BigDecimal sourceHoldingMarketValue = holdings.stream()
+                .map(AutoHoldingMarketRow::marketValue)
+                .reduce(ZERO_MONEY, BigDecimal::add);
+        BigDecimal sourceAum = money(
+                sourceCash.add(sourceHoldingMarketValue)
+        );
+        if (targetAum.compareTo(sourceAum) > 0) {
+            throw StockException.badRequest(
+                    "Auto-participant AUM normalization cannot create capital: target="
+                            + targetAum + ", current=" + sourceAum
+            );
+        }
+        BigDecimal scale = targetAum.divide(
+                sourceAum,
+                18,
+                RoundingMode.DOWN
+        );
+        BigDecimal retainedHoldingMarketValue = ZERO_MONEY;
+        for (AutoHoldingMarketRow holding : holdings) {
+            long retainedQuantity = BigDecimal.valueOf(holding.quantity())
+                    .multiply(scale)
+                    .setScale(0, RoundingMode.DOWN)
+                    .longValueExact();
+            long transferredQuantity = Math.subtractExact(
+                    holding.quantity(),
+                    retainedQuantity
+            );
+            retainedHoldingMarketValue = money(
+                    retainedHoldingMarketValue.add(
+                            holding.currentPrice().multiply(
+                                    BigDecimal.valueOf(retainedQuantity)
+                            )
+                    )
+            );
+            if (transferredQuantity <= 0L) {
+                continue;
+            }
+            updateSourceHoldingQuantity(
+                    holding,
+                    retainedQuantity,
+                    now
+            );
+            mergeCustodyHolding(
+                    custody.accountId(),
+                    holding,
+                    transferredQuantity,
+                    now
+            );
+            transfers.add(new AssetTransferDraft(
+                    AUTO_PARTICIPANT,
+                    holding.accountId(),
+                    custody.accountId(),
+                    holding.symbol(),
+                    transferredQuantity,
+                    holding.averagePrice(),
+                    money(holding.averagePrice().multiply(
+                            BigDecimal.valueOf(transferredQuantity)
+                    ))
+            ));
+        }
+        BigDecimal targetCash = money(
+                targetAum.subtract(retainedHoldingMarketValue)
+        );
+        if (targetCash.signum() < 0 || targetCash.compareTo(sourceCash) > 0) {
+            throw StockException.conflict(
+                    "Auto-participant holdings cannot reconcile to target AUM "
+                            + "without creating cash: targetCash=" + targetCash
+                            + ", sourceCash=" + sourceCash
+            );
+        }
+        List<BigDecimal> cashAllocations = allocateProportionalMoney(
+                sources.stream().map(AutoSource::cashBalance).toList(),
+                targetCash,
+                "auto-aum-normalization-cash"
+        );
+        BigDecimal custodyCashIncrease = ZERO_MONEY;
+        for (int index = 0; index < sources.size(); index++) {
+            AutoSource source = sources.get(index);
+            BigDecimal nextCash = cashAllocations.get(index);
+            BigDecimal withdrawn = money(
+                    source.cashBalance().subtract(nextCash)
+            );
+            int updated = jdbcTemplate.update(
+                    """
+                    update stock_account
+                       set cash_balance = ?, updated_at = ?
+                     where id = ? and cash_balance = ?
+                    """,
+                    nextCash,
+                    now,
+                    source.accountId(),
+                    source.cashBalance()
+            );
+            if (updated != 1) {
+                throw StockException.conflict(
+                        "Auto-participant cash changed during AUM normalization"
+                );
+            }
+            if (withdrawn.signum() > 0) {
+                insertCashFlow(
+                        source.accountId(),
+                        "WITHDRAW",
+                        withdrawn,
+                        effectiveBusinessDate,
+                        actor,
+                        now
+                );
+                custodyCashIncrease = custodyCashIncrease.add(withdrawn);
+            }
+            if (source.recurringCashAmount() != null) {
+                jdbcTemplate.update(
+                        """
+                        update stock_auto_participant
+                           set recurring_cash_amount = ?, updated_at = ?
+                         where user_key = ?
+                        """,
+                        source.recurringCashAmount()
+                                .multiply(scale)
+                                .setScale(2, RoundingMode.HALF_UP),
+                        now,
+                        source.userKey()
+                );
+            }
+        }
+        custodyCashIncrease = money(custodyCashIncrease);
+        if (custodyCashIncrease.signum() > 0) {
+            int updated = jdbcTemplate.update(
+                    """
+                    update stock_account
+                       set cash_balance = cash_balance + ?, updated_at = ?
+                     where id = ? and cash_balance = ?
+                    """,
+                    custodyCashIncrease,
+                    now,
+                    custody.accountId(),
+                    custody.cashBalance()
+            );
+            if (updated != 1) {
+                throw StockException.conflict(
+                        "SYSTEM_CUSTODY cash changed during AUM normalization"
+                );
+            }
+            insertCashFlow(
+                    custody.accountId(),
+                    "DEPOSIT",
+                    custodyCashIncrease,
+                    effectiveBusinessDate,
+                    actor,
+                    now
+            );
+        }
+        updatePopulationCapitalContract(contract, targetAum, now);
+    }
+
+    private void requirePreparedAutoAumMatchesTarget(
+            List<AutoSource> sources,
+            BigDecimal targetAum
+    ) {
+        BigDecimal currentAum = findAutoAumByAccount(
+                sources.stream().map(AutoSource::accountId).toList()
+        ).values().stream().reduce(ZERO_MONEY, BigDecimal::add);
+        if (money(currentAum).compareTo(money(targetAum)) != 0) {
+            throw StockException.conflict(
+                    "The 150000-account preparation never rebases live assets. "
+                            + "Complete the price-capital rebase first: current="
+                            + money(currentAum) + ", target=" + money(targetAum)
+            );
+        }
+    }
+
+    private void updateSourceHoldingQuantity(
+            AutoHoldingMarketRow holding,
+            long quantity,
+            LocalDateTime now
+    ) {
+        int updated = jdbcTemplate.update(
+                """
+                update stock_holding
+                   set quantity = ?, updated_at = ?
+                 where account_id = ? and symbol = ?
+                   and quantity = ? and reserved_quantity = 0
+                """,
+                quantity,
+                now,
+                holding.accountId(),
+                holding.symbol(),
+                holding.quantity()
+        );
+        if (updated != 1) {
+            throw StockException.conflict(
+                    "Auto-participant holding changed during AUM normalization: "
+                            + holding.accountId() + "/" + holding.symbol()
+            );
+        }
+    }
+
+    private void mergeCustodyHolding(
+            long custodyAccountId,
+            AutoHoldingMarketRow source,
+            long quantity,
+            LocalDateTime now
+    ) {
+        List<HoldingSource> existing = jdbcClient.sql(
+                        """
+                        select symbol, quantity, reserved_quantity,
+                               average_price
+                          from stock_holding
+                         where account_id = :accountId and symbol = :symbol
+                         for update
+                        """
+                )
+                .param("accountId", custodyAccountId)
+                .param("symbol", source.symbol())
+                .query((rs, rowNum) -> new HoldingSource(
+                        rs.getString("symbol"),
+                        rs.getLong("quantity"),
+                        rs.getLong("reserved_quantity"),
+                        rs.getBigDecimal("average_price")
+                ))
+                .list();
+        if (existing.isEmpty()) {
+            jdbcTemplate.update(
+                    """
+                    insert into stock_holding(
+                        account_id, symbol, quantity, reserved_quantity,
+                        average_price, updated_at
+                    ) values (?, ?, ?, 0, ?, ?)
+                    """,
+                    custodyAccountId,
+                    source.symbol(),
+                    quantity,
+                    source.averagePrice(),
+                    now
+            );
+            return;
+        }
+        HoldingSource current = existing.getFirst();
+        if (current.reservedQuantity() != 0L) {
+            throw StockException.conflict(
+                    "SYSTEM_CUSTODY holding is reserved: " + source.symbol()
+            );
+        }
+        long nextQuantity = Math.addExact(current.quantity(), quantity);
+        BigDecimal nextAveragePrice = money(
+                current.averagePrice()
+                        .multiply(BigDecimal.valueOf(current.quantity()))
+                        .add(source.averagePrice().multiply(
+                                BigDecimal.valueOf(quantity)
+                        ))
+                        .divide(
+                                BigDecimal.valueOf(nextQuantity),
+                                2,
+                                RoundingMode.HALF_UP
+                        )
+        );
+        jdbcTemplate.update(
+                """
+                update stock_holding
+                   set quantity = ?, average_price = ?, updated_at = ?
+                 where account_id = ? and symbol = ?
+                """,
+                nextQuantity,
+                nextAveragePrice,
+                now,
+                custodyAccountId,
+                source.symbol()
+        );
+    }
+
+    private List<BigDecimal> allocateProportionalMoney(
+            List<BigDecimal> sourceValues,
+            BigDecimal target,
+            String namespace
+    ) {
+        List<BigInteger> weights = sourceValues.stream()
+                .map(this::money)
+                .map(value -> value.movePointRight(2).toBigIntegerExact())
+                .toList();
+        BigInteger totalWeight = weights.stream()
+                .reduce(BigInteger.ZERO, BigInteger::add);
+        if (totalWeight.signum() == 0) {
+            return splitAutoMoney(target, sourceValues.size(), namespace);
+        }
+        BigInteger targetUnits = money(target).movePointRight(2)
+                .toBigIntegerExact();
+        List<BigInteger> allocations = new ArrayList<>(weights.size());
+        List<BigInteger> remainders = new ArrayList<>(weights.size());
+        BigInteger allocated = BigInteger.ZERO;
+        for (BigInteger weight : weights) {
+            BigInteger[] division = targetUnits.multiply(weight)
+                    .divideAndRemainder(totalWeight);
+            allocations.add(division[0]);
+            remainders.add(division[1]);
+            allocated = allocated.add(division[0]);
+        }
+        int residual = targetUnits.subtract(allocated).intValueExact();
+        List<Integer> priority = new ArrayList<>();
+        for (int index = 0; index < weights.size(); index++) {
+            priority.add(index);
+        }
+        priority.sort(Comparator
+                .comparing((Integer index) -> remainders.get(index))
+                .reversed()
+                .thenComparingInt(Integer::intValue));
+        for (int index = 0; index < residual; index++) {
+            int targetIndex = priority.get(index);
+            allocations.set(
+                    targetIndex,
+                    allocations.get(targetIndex).add(BigInteger.ONE)
+            );
+        }
+        return allocations.stream()
+                .map(units -> new BigDecimal(units, 2))
+                .toList();
+    }
+
+    private void updatePopulationCapitalContract(
+            ActiveContract contract,
+            BigDecimal targetAum,
+            LocalDateTime now
+    ) {
+        BigDecimal targetRate = targetAum.divide(
+                money(contract.targetMarketCapitalization()),
+                8,
+                RoundingMode.HALF_UP
+        );
+        int updated = jdbcTemplate.update(
+                """
+                update stock_auto_participant_population_contract
+                   set target_auto_participant_aum = ?,
+                       target_auto_participant_aum_rate = ?,
+                       capital_basis = 'EXTERNAL_REFERENCE',
+                       updated_at = ?
+                 where contract_version = ?
+                """,
+                targetAum,
+                targetRate,
+                now,
+                contract.contractVersion()
+        );
+        if (updated != 1) {
+            throw StockException.conflict(
+                    "Auto-participant population capital contract could not be updated"
+            );
+        }
+    }
+
     private void expandAutoParticipants(
             List<AutoSource> sources,
             int targetCount,
@@ -679,16 +1397,18 @@ public class ScaledMarketPopulationExpansionService {
              sourceIndex++) {
             AutoSource source = sources.get(sourceIndex);
             int groupSize = groupSizes.get(sourceIndex);
-            List<BigDecimal> cashAllocations = splitMoney(
+            List<BigDecimal> cashAllocations = splitAutoMoney(
                     source.cashBalance(),
-                    groupSize
+                    groupSize,
+                    source.userKey() + ":cash"
             );
             List<BigDecimal> recurringAllocations =
                     source.recurringCashAmount() == null
                             ? List.of()
-                            : splitMoney(
+                            : splitAutoMoney(
                                     source.recurringCashAmount(),
-                                    groupSize
+                                    groupSize,
+                                    source.userKey() + ":recurring-cash"
                             );
             jdbcTemplate.update(
                     """
@@ -748,11 +1468,6 @@ public class ScaledMarketPopulationExpansionService {
                         cashAllocations.get(childIndex),
                         childIndex
                 ));
-                cloneAutoSymbolConfigs(
-                        source.userKey(),
-                        childUserKey,
-                        now
-                );
                 cloneAutoPerformanceState(
                         source.accountId(),
                         childAccountId,
@@ -838,26 +1553,6 @@ public class ScaledMarketPopulationExpansionService {
                     statement.setObject(4, now);
                     statement.setObject(5, now);
                 }
-        );
-    }
-
-    private void cloneAutoSymbolConfigs(
-            String sourceUserKey,
-            String childUserKey,
-            LocalDateTime now
-    ) {
-        jdbcTemplate.update(
-                """
-                insert into stock_auto_participant_symbol_config(
-                    user_key, symbol, enabled, intensity, updated_at
-                )
-                select ?, symbol, enabled, intensity, ?
-                  from stock_auto_participant_symbol_config
-                 where user_key = ?
-                """,
-                childUserKey,
-                now,
-                sourceUserKey
         );
     }
 
@@ -1892,8 +2587,11 @@ public class ScaledMarketPopulationExpansionService {
                 );
             }
             List<Long> allocations = splitQuantity(
+                    participantCategory,
                     holding.quantity(),
-                    groupSize
+                    groupSize,
+                    sourceAccountId,
+                    holding.symbol()
             );
             jdbcTemplate.update(
                     """
@@ -2000,6 +2698,251 @@ public class ScaledMarketPopulationExpansionService {
         }
     }
 
+    private void configureProfileCohorts(
+            List<AutoSource> sources,
+            long contractVersion,
+            LocalDate effectiveBusinessDate,
+            BigDecimal manualParticipantAum,
+            BigDecimal targetAutoParticipantAum,
+            LocalDateTime now
+    ) {
+        long distinctProfiles = sources.stream()
+                .map(AutoSource::profileType)
+                .distinct()
+                .count();
+        if (sources.size() >= EXPECTED_AUTO_PROFILE_COUNT
+                && distinctProfiles != EXPECTED_AUTO_PROFILE_COUNT) {
+            throw StockException.conflict(
+                    "Automatic-program execution accounts must cover all 27 profiles: actual="
+                            + distinctProfiles
+            );
+        }
+
+        List<Long> accountIds = sources.stream().map(AutoSource::accountId).toList();
+        Map<Long, BigDecimal> aumByAccount = findAutoAumByAccount(accountIds);
+        Map<String, CohortAllocation> cohortAllocations = new LinkedHashMap<>();
+        for (AutoSource source : sources) {
+            BigDecimal accountAum = aumByAccount.getOrDefault(source.accountId(), ZERO_MONEY);
+            cohortAllocations.compute(
+                    source.profileType(),
+                    (ignored, current) -> current == null
+                            ? new CohortAllocation(1, accountAum)
+                            : new CohortAllocation(
+                                    current.accountCount() + 1,
+                                    current.targetAum().add(accountAum)
+                            )
+            );
+        }
+        Map<String, Long> representedPopulation = allocateRepresentedPopulation(
+                cohortAllocations
+        );
+
+        jdbcTemplate.update("update stock_auto_profile_cohort set enabled = false, updated_at = ?", now);
+        for (Map.Entry<String, CohortAllocation> entry : cohortAllocations.entrySet()) {
+            CohortAllocation allocation = entry.getValue();
+            long policyVersion = activeProfilePolicyVersion(entry.getKey());
+            jdbcTemplate.update(
+                    """
+                    insert into stock_auto_profile_cohort(
+                        profile_type, represented_population_count,
+                        execution_account_count, target_aum,
+                        target_partition_count, attention_scale, policy_version,
+                        enabled, updated_at
+                    ) values (?, ?, ?, ?, ?, ?, ?, true, ?)
+                    on duplicate key update
+                        represented_population_count = values(represented_population_count),
+                        execution_account_count = values(execution_account_count),
+                        target_aum = values(target_aum),
+                        target_partition_count = values(target_partition_count),
+                        attention_scale = values(attention_scale),
+                        policy_version = values(policy_version),
+                        enabled = true,
+                        updated_at = values(updated_at)
+                    """,
+                    entry.getKey(),
+                    representedPopulation.get(entry.getKey()),
+                    allocation.accountCount(),
+                    money(allocation.targetAum()),
+                    recommendedPartitionCount(entry.getKey(), allocation.accountCount()),
+                    BigDecimal.valueOf(representedPopulation.get(entry.getKey()))
+                            .divide(
+                                    BigDecimal.valueOf(allocation.accountCount()),
+                                    6,
+                                    RoundingMode.HALF_UP
+                            ),
+                    policyVersion,
+                    now
+            );
+        }
+
+        jdbcTemplate.update(
+                """
+                insert into stock_auto_profile_population_contract(
+                    contract_version, represented_population_count,
+                    execution_account_count, target_scaled_household_equity_aum,
+                    manual_participant_aum_snapshot,
+                    target_auto_participant_aum, model_contract,
+                    effective_business_date, created_at, updated_at
+                ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                on duplicate key update
+                    represented_population_count = values(represented_population_count),
+                    execution_account_count = values(execution_account_count),
+                    target_scaled_household_equity_aum = values(target_scaled_household_equity_aum),
+                    manual_participant_aum_snapshot = values(manual_participant_aum_snapshot),
+                    target_auto_participant_aum = values(target_auto_participant_aum),
+                    model_contract = values(model_contract),
+                    effective_business_date = values(effective_business_date),
+                    updated_at = values(updated_at)
+                """,
+                contractVersion,
+                REPRESENTED_RETAIL_POPULATION,
+                sources.size(),
+                money(SCALED_HOUSEHOLD_RESIDENT_EQUITY_AUM),
+                money(manualParticipantAum),
+                money(targetAutoParticipantAum),
+                LEGACY_PROFILE_COHORT_MODEL,
+                effectiveBusinessDate,
+                now,
+                now
+        );
+
+        jdbcTemplate.update(
+                """
+                insert into stock_auto_profile_symbol_config(
+                    profile_type, symbol, enabled, intensity, updated_at
+                )
+                select participant.profile_type,
+                       market.symbol,
+                       true,
+                       5,
+                       ?
+                  from stock_auto_participant participant
+                  join stock_account account
+                    on account.user_key = participant.user_key
+                   and account.status = 'ACTIVE'
+                   and account.participant_category = 'AUTO_PARTICIPANT'
+                  cross join stock_auto_market_config market
+                 where participant.enabled = true
+                   and participant.withdrawn_at is null
+                   and market.enabled = true
+                 group by participant.profile_type, market.symbol
+                on duplicate key update
+                    profile_type = values(profile_type)
+                """,
+                now
+        );
+    }
+
+    private Map<String, Long> allocateRepresentedPopulation(
+            Map<String, CohortAllocation> cohorts
+    ) {
+        long executionAccounts = cohorts.values().stream()
+                .mapToLong(CohortAllocation::accountCount)
+                .sum();
+        if (executionAccounts <= 0L
+                || executionAccounts > REPRESENTED_RETAIL_POPULATION) {
+            throw StockException.conflict(
+                    "Execution-account population must be between 1 and the represented population"
+            );
+        }
+        Map<String, Long> allocated = new LinkedHashMap<>();
+        List<RepresentedPopulationRemainder> remainders = new ArrayList<>();
+        long floorTotal = 0L;
+        for (Map.Entry<String, CohortAllocation> entry : cohorts.entrySet()) {
+            long numerator = Math.multiplyExact(
+                    REPRESENTED_RETAIL_POPULATION,
+                    entry.getValue().accountCount()
+            );
+            long floor = numerator / executionAccounts;
+            allocated.put(entry.getKey(), floor);
+            floorTotal = Math.addExact(floorTotal, floor);
+            remainders.add(new RepresentedPopulationRemainder(
+                    entry.getKey(),
+                    numerator % executionAccounts
+            ));
+        }
+        remainders.sort(Comparator
+                .comparingLong(RepresentedPopulationRemainder::remainder)
+                .reversed()
+                .thenComparing(RepresentedPopulationRemainder::profileType));
+        long remaining = REPRESENTED_RETAIL_POPULATION - floorTotal;
+        for (int index = 0; index < remaining; index++) {
+            RepresentedPopulationRemainder remainder = remainders.get(index);
+            allocated.compute(remainder.profileType(), (key, value) -> value + 1L);
+        }
+        return Map.copyOf(allocated);
+    }
+
+    private Map<Long, BigDecimal> findAutoAumByAccount(List<Long> accountIds) {
+        if (accountIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, BigDecimal> result = new LinkedHashMap<>();
+        for (int start = 0; start < accountIds.size(); start += 500) {
+            int end = Math.min(accountIds.size(), start + 500);
+            jdbcClient.sql(
+                            """
+                            select account.id as account_id,
+                                   account.cash_balance + coalesce(sum(
+                                       holding.quantity * coalesce(price.current_price, holding.average_price)
+                                   ), 0) as aum
+                              from stock_account account
+                              left join stock_holding holding on holding.account_id = account.id
+                              left join stock_price price on price.symbol = holding.symbol
+                             where account.id in (:accountIds)
+                             group by account.id, account.cash_balance
+                            """
+                    )
+                    .param("accountIds", accountIds.subList(start, end))
+                    .query((rs, rowNum) -> Map.entry(
+                            rs.getLong("account_id"),
+                            money(rs.getBigDecimal("aum"))
+                    ))
+                    .list()
+                    .forEach(entry -> result.put(entry.getKey(), entry.getValue()));
+        }
+        return Map.copyOf(result);
+    }
+
+    private int recommendedPartitionCount(String profileType, int accountCount) {
+        int targetAccountsPerPartition = switch (profileType) {
+            case "SCALPER", "DAY_TRADER", "NOISE_TRADER", "MOMENTUM_FOLLOWER",
+                    "FOMO_BUYER", "PANIC_SELLER" -> 32;
+            case "SWING_TRADER", "NEWS_REACTIVE", "HERD_FOLLOWER", "OVERCONFIDENT",
+                    "CONTRARIAN", "STOP_LOSS_TRADER", "DIP_BUYER", "PROFIT_LOCKER" -> 64;
+            default -> 128;
+        };
+        int maximumPartitions = switch (profileType) {
+            case "SCALPER", "DAY_TRADER", "NOISE_TRADER", "MOMENTUM_FOLLOWER",
+                    "FOMO_BUYER", "PANIC_SELLER" -> 64;
+            case "SWING_TRADER", "NEWS_REACTIVE", "HERD_FOLLOWER", "OVERCONFIDENT",
+                    "CONTRARIAN", "STOP_LOSS_TRADER", "DIP_BUYER", "PROFIT_LOCKER" -> 32;
+            default -> 8;
+        };
+        int requiredPartitions = Math.ceilDiv(
+                Math.max(1, accountCount),
+                targetAccountsPerPartition
+        );
+        return Math.clamp(requiredPartitions, 1, maximumPartitions);
+    }
+
+    private long activeProfilePolicyVersion(String profileType) {
+        Long value = jdbcClient.sql(
+                        """
+                        select max(version_no)
+                          from stock_market_policy_version
+                         where policy_scope = 'AUTO_PARTICIPANT'
+                           and scope_key = :profileType
+                           and status = 'ACTIVE'
+                        """
+                )
+                .param("profileType", profileType)
+                .query(Long.class)
+                .optional()
+                .orElse(null);
+        return value == null || value <= 0L ? 1L : value;
+    }
+
     private void updatePopulationContract(
             long contractVersion,
             int targetAutoCount,
@@ -2008,7 +2951,8 @@ public class ScaledMarketPopulationExpansionService {
         int updated = jdbcTemplate.update(
                 """
                 update stock_auto_participant_population_contract
-                   set engine_participant_count = ?, updated_at = ?
+                   set engine_participant_count = ?,
+                       updated_at = ?
                  where contract_version = ?
                 """,
                 targetAutoCount,
@@ -2047,6 +2991,8 @@ public class ScaledMarketPopulationExpansionService {
 
     private void requireFinalReconciliation(
             ScaledMarketPopulationExpansionRequest request,
+            long contractVersion,
+            BigDecimal targetAutoParticipantAum,
             AssetTotals autoBefore,
             AssetTotals institutionBefore,
             BigDecimal recurringCashBefore,
@@ -2076,13 +3022,64 @@ public class ScaledMarketPopulationExpansionService {
         ) == 0
                 && institutionMandateParticipationBefore.compareTo(
                 totalInstitutionMandateParticipation()
-        ) == 0;
+        ) == 0
+                && profileCohortContractMatches(
+                        contractVersion,
+                        request.targetAutoParticipantCount(),
+                        targetAutoParticipantAum
+                );
         if (!matches) {
             throw new IllegalStateException(
                     "Population expansion did not preserve participant counts, "
                             + "role assets, recurring cash, or institution participation capacity"
             );
         }
+    }
+
+    private boolean profileCohortContractMatches(
+            long contractVersion,
+            int expectedAccountCount,
+            BigDecimal expectedTargetAum
+    ) {
+        Map<String, Object> values = jdbcClient.sql(
+                        """
+                        select (select count(*) from stock_auto_profile_cohort where enabled = true) as profile_count,
+                               (select coalesce(sum(represented_population_count), 0)
+                                  from stock_auto_profile_cohort where enabled = true) as represented_population,
+                               (select coalesce(sum(execution_account_count), 0)
+                                  from stock_auto_profile_cohort where enabled = true) as execution_accounts,
+                               (select coalesce(sum(target_aum), 0)
+                                  from stock_auto_profile_cohort where enabled = true) as cohort_target_aum,
+                               (select count(*)
+                                  from stock_auto_profile_population_contract contract
+                                 where contract.contract_version = :contractVersion
+                                   and contract.represented_population_count = :representedPopulation
+                                   and contract.execution_account_count = :executionAccountCount
+                                   and contract.target_auto_participant_aum = :targetAutoParticipantAum
+                                   and contract.model_contract = :modelContract) as contract_count
+                        """
+                )
+                .param("contractVersion", contractVersion)
+                .param("representedPopulation", REPRESENTED_RETAIL_POPULATION)
+                .param("executionAccountCount", expectedAccountCount)
+                .param("targetAutoParticipantAum", money(expectedTargetAum))
+                .param(
+                        "modelContract",
+                        expectedAccountCount == MAX_AUTO_PARTICIPANTS
+                                ? ACTUAL_ACCOUNT_PROFILE_COHORT_MODEL
+                                : LEGACY_PROFILE_COHORT_MODEL
+                )
+                .query()
+                .singleRow();
+        int profileCount = ((Number) values.get("profile_count")).intValue();
+        return profileCount == activeAutoProfileCount()
+                && ((Number) values.get("represented_population")).longValue()
+                == REPRESENTED_RETAIL_POPULATION
+                && ((Number) values.get("execution_accounts")).intValue()
+                == expectedAccountCount
+                && money((BigDecimal) values.get("cohort_target_aum"))
+                        .compareTo(money(expectedTargetAum)) == 0
+                && ((Number) values.get("contract_count")).intValue() == 1;
     }
 
     private int activeAutoParticipantCount() {
@@ -2095,6 +3092,23 @@ public class ScaledMarketPopulationExpansionService {
                            and account.status = 'ACTIVE'
                            and account.participant_category =
                                'AUTO_PARTICIPANT'
+                         where participant.enabled = true
+                           and participant.withdrawn_at is null
+                        """
+                )
+                .query(Integer.class)
+                .single();
+    }
+
+    private int activeAutoProfileCount() {
+        return jdbcClient.sql(
+                        """
+                        select count(distinct participant.profile_type)
+                          from stock_auto_participant participant
+                          join stock_account account
+                            on account.user_key = participant.user_key
+                           and account.status = 'ACTIVE'
+                           and account.participant_category = 'AUTO_PARTICIPANT'
                          where participant.enabled = true
                            and participant.withdrawn_at is null
                         """
@@ -2130,6 +3144,20 @@ public class ScaledMarketPopulationExpansionService {
                 )
                 .query(Integer.class)
                 .single();
+    }
+
+    private List<Long> activeInstitutionPortfolioIds() {
+        return jdbcClient.sql(
+                        """
+                        select id
+                          from stock_institution_portfolio
+                         where execution_mode = 'LIVE'
+                           and status = 'ACTIVE'
+                         order by id
+                        """
+                )
+                .query(Long.class)
+                .list();
     }
 
     private List<Long> activeAutoAccountIds() {
@@ -2211,6 +3239,7 @@ public class ScaledMarketPopulationExpansionService {
             int targetAutoCount,
             int sourceInstitutionCount,
             int targetInstitutionCount,
+            BigDecimal targetAutoParticipantAum,
             AssetTotals auto,
             AssetTotals institution,
             LocalDate effectiveBusinessDate,
@@ -2226,15 +3255,17 @@ public class ScaledMarketPopulationExpansionService {
                     target_auto_participant_count,
                     source_institution_portfolio_count,
                     target_institution_portfolio_count,
+                    target_auto_participant_aum,
                     auto_cash_amount, auto_holding_quantity,
                     auto_holding_cost_amount,
                     institution_cash_amount,
                     institution_holding_quantity,
                     institution_holding_cost_amount,
-                    effective_business_date, status, change_reason,
+                    effective_business_date, status, source_work_count,
+                    completed_source_work_count, failure_message, change_reason,
                     created_by, created_at, completed_at
                 ) values (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'COMPLETED',
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'COMPLETED', 0, 0, null,
                     ?, ?, ?, ?
                 )
                 """,
@@ -2245,6 +3276,7 @@ public class ScaledMarketPopulationExpansionService {
                     statement.setInt(index++, targetAutoCount);
                     statement.setInt(index++, sourceInstitutionCount);
                     statement.setInt(index++, targetInstitutionCount);
+                    statement.setBigDecimal(index++, money(targetAutoParticipantAum));
                     statement.setBigDecimal(index++, auto.cash());
                     statement.setLong(index++, auto.holdingQuantity());
                     statement.setBigDecimal(index++, auto.holdingCost());
@@ -2264,6 +3296,152 @@ public class ScaledMarketPopulationExpansionService {
                     statement.setObject(index, now);
                 }
         );
+    }
+
+    private long insertPreparedExpansion(
+            long contractVersion,
+            int sourceAutoCount,
+            int targetAutoCount,
+            int sourceInstitutionCount,
+            int targetInstitutionCount,
+            BigDecimal targetAutoParticipantAum,
+            AssetTotals auto,
+            AssetTotals institution,
+            LocalDate effectiveBusinessDate,
+            String reason,
+            String actor,
+            LocalDateTime now
+    ) {
+        return insertWithGeneratedKey(
+                """
+                insert into stock_market_population_expansion(
+                    contract_version,
+                    source_auto_participant_count,
+                    target_auto_participant_count,
+                    source_institution_portfolio_count,
+                    target_institution_portfolio_count,
+                    target_auto_participant_aum,
+                    auto_cash_amount, auto_holding_quantity,
+                    auto_holding_cost_amount,
+                    institution_cash_amount,
+                    institution_holding_quantity,
+                    institution_holding_cost_amount,
+                    effective_business_date, status, source_work_count,
+                    completed_source_work_count, failure_message, change_reason,
+                    created_by, created_at, completed_at
+                ) values (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PREPARING', ?, 0,
+                    null, ?, ?, ?, null
+                )
+                """,
+                statement -> {
+                    int index = 1;
+                    statement.setLong(index++, contractVersion);
+                    statement.setInt(index++, sourceAutoCount);
+                    statement.setInt(index++, targetAutoCount);
+                    statement.setInt(index++, sourceInstitutionCount);
+                    statement.setInt(index++, targetInstitutionCount);
+                    statement.setBigDecimal(index++, money(targetAutoParticipantAum));
+                    statement.setBigDecimal(index++, auto.cash());
+                    statement.setLong(index++, auto.holdingQuantity());
+                    statement.setBigDecimal(index++, auto.holdingCost());
+                    statement.setBigDecimal(index++, institution.cash());
+                    statement.setLong(index++, institution.holdingQuantity());
+                    statement.setBigDecimal(index++, institution.holdingCost());
+                    statement.setObject(index++, effectiveBusinessDate);
+                    statement.setInt(index++, Math.subtractExact(targetAutoCount, sourceAutoCount));
+                    statement.setString(index++, reason);
+                    statement.setString(index++, actor);
+                    statement.setObject(index, now);
+                }
+        );
+    }
+
+    private void insertPopulationExpansionWork(
+            long expansionId,
+            List<AutoSource> sources,
+            int targetCount,
+            LocalDateTime now
+    ) {
+        List<Integer> groupSizes = autoGroupSizes(sources, targetCount);
+        jdbcTemplate.batchUpdate(
+                """
+                insert into stock_market_population_expansion_work(
+                    expansion_id, source_account_id, source_user_key,
+                    profile_type, target_group_size, generated_child_count,
+                    source_cash_amount, source_recurring_cash_amount,
+                    recurring_cash_interval_value,
+                    recurring_cash_interval_unit, status, failure_message,
+                    updated_at
+                ) values (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 'PREPARING', null, ?)
+                """,
+                new org.springframework.jdbc.core.BatchPreparedStatementSetter() {
+                    @Override
+                    public void setValues(PreparedStatement statement, int index)
+                            throws SQLException {
+                        AutoSource source = sources.get(index);
+                        statement.setLong(1, expansionId);
+                        statement.setLong(2, source.accountId());
+                        statement.setString(3, source.userKey());
+                        statement.setString(4, source.profileType());
+                        statement.setInt(5, groupSizes.get(index));
+                        statement.setBigDecimal(6, money(source.cashBalance()));
+                        statement.setBigDecimal(7, source.recurringCashAmount());
+                        statement.setBigDecimal(8, source.recurringCashIntervalValue());
+                        statement.setString(9, source.recurringCashIntervalUnit());
+                        statement.setObject(10, now);
+                    }
+
+                    @Override
+                    public int getBatchSize() {
+                        return sources.size();
+                    }
+                }
+        );
+    }
+
+    private void snapshotPopulationExpansionHoldings(
+            long expansionId,
+            List<AutoSource> sources
+    ) {
+        List<Long> accountIds = sources.stream()
+                .map(AutoSource::accountId)
+                .toList();
+        if (accountIds.isEmpty()) {
+            return;
+        }
+        int inserted = namedParameterJdbcTemplate.update(
+                """
+                insert into stock_market_population_expansion_holding(
+                    expansion_id, source_account_id, symbol, quantity,
+                    reserved_quantity, average_price
+                )
+                select :expansionId, holding.account_id, holding.symbol,
+                       holding.quantity, holding.reserved_quantity,
+                       holding.average_price
+                  from stock_holding holding
+                 where holding.account_id in (:accountIds)
+                """,
+                new MapSqlParameterSource()
+                        .addValue("expansionId", expansionId)
+                        .addValue("accountIds", accountIds)
+        );
+        long expected = jdbcClient.sql(
+                        """
+                        select count(*)
+                          from stock_holding
+                         where account_id in (:accountIds)
+                        """
+                )
+                .param("accountIds", accountIds)
+                .query(Long.class)
+                .single();
+        if (inserted != expected) {
+            throw new IllegalStateException(
+                    "Population holding snapshot mismatch: expected="
+                            + expected + ", actual=" + inserted
+            );
+        }
     }
 
     private void insertAssetTransfers(
@@ -2434,7 +3612,31 @@ public class ScaledMarketPopulationExpansionService {
         return List.copyOf(result);
     }
 
-    private List<Long> splitQuantity(long value, int count) {
+    private List<BigDecimal> splitAutoMoney(
+            BigDecimal value,
+            int count,
+            String namespace
+    ) {
+        BigInteger cents = money(value).movePointRight(2).toBigIntegerExact();
+        return splitWeightedUnits(cents, count, namespace).stream()
+                .map(units -> new BigDecimal(units, 2))
+                .toList();
+    }
+
+    private List<Long> splitQuantity(
+            String participantCategory,
+            long value,
+            int count,
+            long sourceAccountId,
+            String symbol
+    ) {
+        if (AUTO_PARTICIPANT.equals(participantCategory)) {
+            return splitWeightedUnits(
+                    BigInteger.valueOf(value),
+                    count,
+                    sourceAccountId + ":holding:" + symbol
+            ).stream().map(BigInteger::longValueExact).toList();
+        }
         long base = value / count;
         long residual = value % count;
         List<Long> result = new ArrayList<>(count);
@@ -2442,6 +3644,74 @@ public class ScaledMarketPopulationExpansionService {
             result.add(base + (index < residual ? 1L : 0L));
         }
         return List.copyOf(result);
+    }
+
+    private List<BigInteger> splitWeightedUnits(
+            BigInteger value,
+            int count,
+            String namespace
+    ) {
+        if (value == null || value.signum() < 0 || count <= 0) {
+            throw new IllegalArgumentException(
+                    "Weighted asset allocation requires non-negative units and a positive count"
+            );
+        }
+        if (value.signum() == 0) {
+            return List.copyOf(java.util.Collections.nCopies(
+                    count,
+                    BigInteger.ZERO
+            ));
+        }
+        List<BigInteger> weights = new ArrayList<>(count);
+        BigInteger totalWeight = BigInteger.ZERO;
+        for (int index = 0; index < count; index++) {
+            long seed = DeterministicSeed.fromUtf8(
+                    namespace + ":weight:" + index
+            );
+            long weight = 1_000L + Long.remainderUnsigned(seed, 9_001L);
+            BigInteger normalizedWeight = BigInteger.valueOf(weight);
+            weights.add(normalizedWeight);
+            totalWeight = totalWeight.add(normalizedWeight);
+        }
+
+        List<BigInteger> allocations = new ArrayList<>(count);
+        List<BigInteger> remainders = new ArrayList<>(count);
+        BigInteger allocated = BigInteger.ZERO;
+        for (BigInteger weight : weights) {
+            BigInteger[] division = value.multiply(weight)
+                    .divideAndRemainder(totalWeight);
+            allocations.add(division[0]);
+            remainders.add(division[1]);
+            allocated = allocated.add(division[0]);
+        }
+
+        int residual = value.subtract(allocated).intValueExact();
+        List<Integer> priority = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            priority.add(index);
+        }
+        priority.sort((left, right) -> {
+            int remainderOrder = remainders.get(right)
+                    .compareTo(remainders.get(left));
+            if (remainderOrder != 0) {
+                return remainderOrder;
+            }
+            long leftSeed = DeterministicSeed.fromUtf8(
+                    namespace + ":remainder:" + left
+            );
+            long rightSeed = DeterministicSeed.fromUtf8(
+                    namespace + ":remainder:" + right
+            );
+            return Long.compareUnsigned(leftSeed, rightSeed);
+        });
+        for (int index = 0; index < residual; index++) {
+            int allocationIndex = priority.get(index);
+            allocations.set(
+                    allocationIndex,
+                    allocations.get(allocationIndex).add(BigInteger.ONE)
+            );
+        }
+        return List.copyOf(allocations);
     }
 
     private List<BigDecimal> splitRate(
@@ -2548,7 +3818,14 @@ public class ScaledMarketPopulationExpansionService {
 
     private record ActiveContract(
             long contractVersion,
-            long roleCapacityPlanId
+            long roleCapacityPlanId,
+            BigDecimal targetMarketCapitalization
+    ) {
+    }
+
+    private record CustodyAccount(
+            long accountId,
+            BigDecimal cashBalance
     ) {
     }
 
@@ -2626,6 +3903,19 @@ public class ScaledMarketPopulationExpansionService {
     ) {
     }
 
+    private record AutoHoldingMarketRow(
+            long accountId,
+            String symbol,
+            long quantity,
+            long reservedQuantity,
+            BigDecimal averagePrice,
+            BigDecimal currentPrice
+    ) {
+        private BigDecimal marketValue() {
+            return currentPrice.multiply(BigDecimal.valueOf(quantity));
+        }
+    }
+
     private record FundingBudget(
             long budgetId,
             String budgetType,
@@ -2664,6 +3954,18 @@ public class ScaledMarketPopulationExpansionService {
     private record ProfileRemainder(
             String profileType,
             int remainder
+    ) {
+    }
+
+    private record CohortAllocation(
+            int accountCount,
+            BigDecimal targetAum
+    ) {
+    }
+
+    private record RepresentedPopulationRemainder(
+            String profileType,
+            long remainder
     ) {
     }
 }

@@ -15,6 +15,8 @@ final class BatchJobNames {
     static final String ISSUE_UNDERWRITER_MARKET = "issue-underwriter-market";
     static final String INSTITUTION_MARKET = "institution-market";
     static final String AUTO_PARTICIPANT_CASH_FLOW = "auto-participant-cash-flow";
+    static final String AUTO_PARTICIPANT_POPULATION_EXPANSION =
+            "auto-participant-population-expansion";
     static final String MARKET_CLOSE_ROLLOVER = "market-close-rollover";
     static final String PORTFOLIO_SETTLEMENT = "portfolio-settlement";
     static final String HOLDING_CLEANUP = "holding-cleanup";

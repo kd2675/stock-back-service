@@ -64,6 +64,18 @@ final class AutoParticipantAggregateSummary implements AutoParticipantAggregateT
         holdingMarketValue = holdingMarketValue.add(marketValue);
     }
 
+    void addHoldingGroupSummary(
+            long nextHoldingCount,
+            long nextQuantity,
+            long nextReservedQuantity,
+            BigDecimal nextMarketValue
+    ) {
+        holdingCount += nextHoldingCount;
+        totalHoldingQuantity += nextQuantity;
+        reservedSellQuantity += nextReservedQuantity;
+        holdingMarketValue = holdingMarketValue.add(nextMarketValue);
+    }
+
     @Override
     public void addNetCashFlow(BigDecimal nextNetCashFlow) {
         netCashFlow = netCashFlow.add(nextNetCashFlow);

@@ -12,8 +12,6 @@ public record AutoMarketStatusResponse(
         long openAutoOrderCount,
         long todayAutoExecutionCount,
         List<AutoMarketConfigResponse> configs,
-        List<AutoParticipantResponse> participants,
-        List<AutoParticipantSymbolConfigResponse> participantSymbolConfigs,
         List<AutoParticipantProfileConfigResponse> participantProfileConfigs
 ) {
 }

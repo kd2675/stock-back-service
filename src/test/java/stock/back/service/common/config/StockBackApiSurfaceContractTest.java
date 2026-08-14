@@ -103,13 +103,9 @@ class StockBackApiSurfaceContractTest {
             "POST /api/stock/v1/markets/admin/scaled-market/share-rebase-plans/{planId}/schedule",
             "GET /api/stock/v1/markets/admin/total-asset-history",
             "GET /api/stock/v1/markets/admin/symbol-flows",
-            "GET /api/stock/v1/markets/auto-market/participants",
-            "GET /api/stock/v1/markets/auto-market/participants/holdings",
-            "GET /api/stock/v1/markets/auto-market/participants/overviews",
-            "GET /api/stock/v1/markets/auto-market/participants/performance-summary",
-            "GET /api/stock/v1/markets/auto-market/participants/profile-overviews",
-            "GET /api/stock/v1/markets/auto-market/participants/symbol-configs",
-            "GET /api/stock/v1/markets/auto-market/participants/withdrawal-audits",
+            "GET /api/stock/v1/markets/auto-market/profile-overviews",
+            "GET /api/stock/v1/markets/auto-market/profile-cohorts",
+            "GET /api/stock/v1/markets/auto-market/profile-population-contract",
             "GET /api/stock/v1/markets/institution-portfolios",
             "GET /api/stock/v1/markets/institution-portfolios/recommendations",
             "POST /api/stock/v1/markets/institution-portfolios",
@@ -144,11 +140,7 @@ class StockBackApiSurfaceContractTest {
             "POST /api/stock/v1/markets/liquidity-mandates/{symbol}/resume",
             "POST /api/stock/v1/markets/underwriting-contracts/{contractId}/supply/activate",
             "POST /api/stock/v1/markets/underwriting-contracts/{contractId}/supply/suspend",
-            "POST /api/stock/v1/markets/underwriting-contracts/{symbol}",
-            "PATCH /api/stock/v1/markets/auto-market/participants/{userKey}",
-            "DELETE /api/stock/v1/markets/auto-market/participants/{userKey}",
-            "POST /api/stock/v1/markets/auto-market/participants/{userKey}/cash-adjustments",
-            "PATCH /api/stock/v1/markets/auto-market/participants/{userKey}/symbols/{symbol}"
+            "POST /api/stock/v1/markets/underwriting-contracts/{symbol}"
     );
 
     @Autowired

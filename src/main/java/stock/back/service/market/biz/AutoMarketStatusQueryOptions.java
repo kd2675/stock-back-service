@@ -2,48 +2,33 @@ package stock.back.service.market.biz;
 
 record AutoMarketStatusQueryOptions(
         boolean includeConfigs,
-        boolean includeParticipants,
-        boolean includeParticipantSymbolConfigs,
         boolean includeParticipantProfileConfigs,
         boolean includeRuntimeMetrics,
-        boolean includeSalaryEligibility,
-        String participantSymbolConfigUserKey
+        boolean includeSalaryEligibility
 ) {
 
     static AutoMarketStatusQueryOptions of(
             boolean includeConfigs,
-            boolean includeParticipants,
-            boolean includeParticipantSymbolConfigs,
             boolean includeParticipantProfileConfigs,
             boolean includeRuntimeMetrics,
-            boolean includeSalaryEligibility,
-            String participantSymbolConfigUserKey
+            boolean includeSalaryEligibility
     ) {
         return new AutoMarketStatusQueryOptions(
                 includeConfigs,
-                includeParticipants,
-                includeParticipantSymbolConfigs,
                 includeParticipantProfileConfigs,
                 includeRuntimeMetrics,
-                includeSalaryEligibility,
-                MarketTextNormalizer.optionalText(participantSymbolConfigUserKey)
+                includeSalaryEligibility
         );
     }
 
     boolean shouldLoadConfigs() {
-        return includeConfigs || includeParticipantSymbolConfigs;
-    }
-
-    boolean shouldLoadParticipants() {
-        return includeParticipants || (includeParticipantSymbolConfigs && participantSymbolConfigUserKey == null);
+        return includeConfigs;
     }
 
     boolean summaryOnly() {
         return !shouldLoadConfigs()
-                && !shouldLoadParticipants()
-                && !includeParticipantSymbolConfigs
                 && !includeParticipantProfileConfigs
-                && participantSymbolConfigUserKey == null;
+                && !includeRuntimeMetrics;
     }
 
 }

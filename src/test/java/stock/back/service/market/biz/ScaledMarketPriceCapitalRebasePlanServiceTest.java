@@ -263,6 +263,38 @@ class ScaledMarketPriceCapitalRebasePlanServiceTest {
         );
     }
 
+    @Test
+    void createDraft_activeContract_usesLatestCompletedMarketClose() {
+        long activeCloseRunId = CLOSE_RUN_ID + 1L;
+        jdbcTemplate.update(
+                "update stock_account set cash_balance = 500.00 where id = 1002"
+        );
+        seedActiveClose(activeCloseRunId);
+        activateContract();
+
+        var plan = service.createDraft(
+                CONTRACT_VERSION,
+                new ScaledMarketPriceCapitalRebasePlanRequest(
+                        "rebase active contract capital"
+                ),
+                "admin-user"
+        );
+
+        assertThat(plan.sourceCloseRunId()).isEqualTo(activeCloseRunId);
+        assertThat(plan.sourceBusinessDate()).isEqualTo(ACTIVE_DATE);
+        var manual = plan.cohorts().stream()
+                .filter(cohort -> "MANUAL_PARTICIPANT".equals(
+                        cohort.participantCategory()
+                ))
+                .findFirst()
+                .orElseThrow();
+        assertThat(manual.capitalBasis())
+                .isEqualTo("PRESERVE_BASELINE_AUM");
+        assertThat(manual.baselineAum()).isEqualByComparingTo("700.00");
+        assertThat(manual.targetAum()).isEqualByComparingTo("700.00");
+        assertThat(manual.targetCash()).isEqualByComparingTo("300.00");
+    }
+
     private void seedBusinessState() {
         jdbcTemplate.update(
                 """
@@ -591,6 +623,146 @@ class ScaledMarketPriceCapitalRebasePlanServiceTest {
                 BASELINE_DATE.atTime(19, 0),
                 BASELINE_DATE.atTime(19, 0),
                 ACTIVE_DATE.atTime(8, 0)
+        );
+    }
+
+    private void seedActiveClose(long closeRunId) {
+        jdbcTemplate.update(
+                """
+                insert into stock_market_close_run(
+                    id, symbol, business_date, closed_at, status,
+                    created_at, completed_at
+                ) values (
+                    ?, null, ?, ?, 'COMPLETED', ?, ?
+                )
+                """,
+                closeRunId,
+                ACTIVE_DATE,
+                ACTIVE_DATE.atTime(18, 0),
+                ACTIVE_DATE.atTime(18, 0),
+                ACTIVE_DATE.atTime(18, 5)
+        );
+        seedActiveDailySnapshot(
+                closeRunId,
+                "OLD001",
+                5L,
+                "100.00"
+        );
+        seedActiveDailySnapshot(
+                closeRunId,
+                "NEW002",
+                4L,
+                "200.00"
+        );
+        seedBaselineAccount(
+                closeRunId,
+                ACTIVE_DATE,
+                1001L,
+                "AUTO_PARTICIPANT",
+                "100.00",
+                "300.00"
+        );
+        seedBaselineAccount(
+                closeRunId,
+                ACTIVE_DATE,
+                1002L,
+                "MANUAL_PARTICIPANT",
+                "500.00",
+                "200.00"
+        );
+    }
+
+    private void seedActiveDailySnapshot(
+            long closeRunId,
+            String symbol,
+            long shares,
+            String closePrice
+    ) {
+        jdbcTemplate.update(
+                """
+                insert into stock_order_book_daily_snapshot(
+                    close_run_id, symbol, simulation_trade_date,
+                    snapshot_at, name, market, enabled,
+                    market_enabled, market_status,
+                    issued_shares, tradable_shares,
+                    initial_price, tick_size, price_limit_rate,
+                    close_price, previous_close, turnover_amount,
+                    buy_quantity, holder_count, holding_quantity,
+                    created_at
+                ) values (
+                    ?, ?, ?, ?, ?, 'KOSPI', true,
+                    true, 'CLOSED',
+                    ?, ?, ?, 1.00, 30.00,
+                    ?, ?, 0.00,
+                    0, 1, ?, ?
+                )
+                """,
+                closeRunId,
+                symbol,
+                ACTIVE_DATE,
+                ACTIVE_DATE.atTime(18, 5),
+                symbol,
+                shares,
+                shares,
+                new BigDecimal(closePrice),
+                new BigDecimal(closePrice),
+                new BigDecimal(closePrice),
+                shares,
+                ACTIVE_DATE.atTime(18, 5)
+        );
+    }
+
+    private void seedBaselineAccount(
+            long closeRunId,
+            LocalDate businessDate,
+            long accountId,
+            String category,
+            String cash,
+            String holdingValue
+    ) {
+        jdbcTemplate.update(
+                """
+                insert into stock_close_account_snapshot(
+                    close_cycle_id, close_run_id, account_id,
+                    account_status, participant_category,
+                    settlement_target, pre_cancel_cash,
+                    post_cancel_cash, holding_market_value,
+                    reconciliation_status, snapshot_at, created_at
+                ) values (
+                    92, ?, ?, 'ACTIVE', ?, true, ?, ?, ?,
+                    'MATCHED', ?, ?
+                )
+                """,
+                closeRunId,
+                accountId,
+                category,
+                new BigDecimal(cash),
+                new BigDecimal(cash),
+                new BigDecimal(holdingValue),
+                businessDate.atTime(18, 5),
+                businessDate.atTime(18, 5)
+        );
+    }
+
+    private void activateContract() {
+        jdbcTemplate.update(
+                """
+                update stock_scaled_market_contract
+                   set effective_business_date = ?,
+                       share_rebase_plan_id = 71,
+                       price_capital_rebase_plan_id = 72,
+                       role_capacity_plan_id = 73,
+                       status = 'ACTIVE',
+                       schedule_reason = 'test activation',
+                       scheduled_by = 'TEST',
+                       scheduled_at = ?,
+                       activated_at = ?
+                 where contract_version = ?
+                """,
+                ACTIVE_DATE,
+                BASELINE_DATE.atTime(19, 0),
+                ACTIVE_DATE.atStartOfDay(),
+                CONTRACT_VERSION
         );
     }
 

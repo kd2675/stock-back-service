@@ -34,8 +34,6 @@ final class AutoMarketStatusResponseMapper {
                 rs.getLong("open_auto_order_count"),
                 rs.getLong("today_auto_execution_count"),
                 List.of(),
-                List.of(),
-                List.of(),
                 List.of()
         );
     }
@@ -44,8 +42,6 @@ final class AutoMarketStatusResponseMapper {
             boolean enabled,
             AutoMarketStatusCounts counts,
             List<AutoMarketConfigResponse> configs,
-            List<AutoParticipantResponse> participants,
-            List<AutoParticipantSymbolConfigResponse> participantSymbolConfigs,
             List<AutoParticipantProfileConfigResponse> participantProfileConfigs
     ) {
         return new AutoMarketStatusResponse(
@@ -58,8 +54,6 @@ final class AutoMarketStatusResponseMapper {
                 counts.openAutoOrderCount(),
                 counts.todayAutoExecutionCount(),
                 configs,
-                participants,
-                participantSymbolConfigs,
                 participantProfileConfigs
         );
     }

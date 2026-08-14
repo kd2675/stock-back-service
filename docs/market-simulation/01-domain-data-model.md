@@ -76,16 +76,22 @@
 `stock_auto_participant`
 
 - 자동장이 주문을 넣을 때 사용하는 시스템 투자자 풀이다.
-- 사용자의 실제 계좌와 분리된 자동장 전용 참가자이며, 자동장 주문 생성과 체결 테스트에 사용한다.
+- 사용자 계좌와 분리된 150,000개 실제 자동참여자 계좌이며, 프로필 행동을 각 계좌의 회계·주문 원장으로 실행한다.
 - 표시명, 가동 여부, 탈퇴 시각을 가진다. 운용 현금은 계좌 잔고와 현금 흐름 원장이 가진다. 탈퇴 시 `stock_auto_participant_withdrawal`에 회수 현금·이전 주식 합계를, `stock_auto_participant_share_return`에 종목별 `SYSTEM_CUSTODY` 이전 내역을 기록하고 계좌는 `CLOSED`로 보존한다. 주식 이전 감사의 수신 계좌는 `receiver_account_id`와 `receiver_role`을 권위값으로 사용한다.
 - 초기 보유 주식은 없다. 자동 참여자의 보유는 주문장 매수 체결 결과로만 생긴다.
 
-`stock_auto_participant_symbol_config`
+`stock_auto_profile_runtime_state`
 
-- 자동 참여자별-종목별 전략 설정이다.
-- `enabled`, `intensity`를 가진다.
-- `intensity`는 하위 호환 컬럼명이지만 의미는 주문 활동 강도 1~10이다. 주문 생성량과 가격 반응 크기를 조절하며 상승·하락 방향 자체를 뜻하지 않는다.
-- batch가 이 row를 찾지 못하면 고정 중립값 5를 사용한다.
+- 27개 프로필을 자동장 스케줄링의 최상위 런타임 단위로 관리한다.
+- 마지막 평가·주문 시각, 다음 강제 관심 시각과 계좌 순환 커서를 가지며 휴면 판정에서 150,000개 계좌 스케줄을 집계하지 않는다.
+- 선택된 프로필의 실제 판단 단계에서만 인덱스로 제한된 계좌를 읽고, 현금·보유·예약·부모 주문 정합성은 계속 계좌 원장에서 검증한다.
+
+`stock_auto_profile_symbol_config`
+
+- 27개 자동참여자 프로필별-종목별 운영 설정의 권위 원장이다.
+- `enabled`, `intensity`를 가지며 같은 프로필의 실제 계좌가 공통으로 읽는다.
+- `intensity`는 주문 활동 강도 1~10이며 상승·하락 방향이나 주문 건수를 강제하지 않는다.
+- `stock_auto_participant_symbol_config`는 과거 원장 호환을 위해 남아 있을 수 있지만 라이브 주문 reader와 관리자 설정은 사용하지 않는다.
 
 `stock_corporate_action`
 

@@ -15,7 +15,9 @@ stock 운영 MySQL business DDL의 canonical source는 `stock-back-service/src/m
 - `stock_price`, `stock_price_tick`: 최신 가격과 시계열.
 - `stock_order_book_instrument`, `stock_order_book_market_config`: 주문장 종목과 시장 상태.
 - `stock_auto_market_config`: 자동장 종목별 수량·TTL·압력 설정.
-- `stock_auto_participant`: 실제 자동 참여자. 참여자 1명은 실제 계좌 1개와 대응한다.
+- `stock_auto_participant`: 내부 자동 실행자. 실행자 1개는 실제 회계 계좌 1개와 대응한다.
+- `stock_auto_profile_population_contract`: 150,000 실제 투자자·계좌 수와 한국은행 가계·비영리단체 거주자 발행주식·출자지분 자산 1/100 계약.
+- `stock_auto_profile_cohort`: 27개 프로필별 실제 인구·계좌·파티션·목표 AUM 계약.
 - `stock_auto_participant_profile_config`: V5 프로필별 설정.
 - `stock_auto_participant_v5_daily_state`: 거래일별 계정 행동, 이벤트 순번, 제출·체결·취소 누계.
 - `stock_auto_participant_v5_order_schedule`: 계정별 다음 의사결정 시각과 lease.
@@ -32,9 +34,10 @@ stock 운영 MySQL business DDL의 canonical source는 `stock-back-service/src/m
 - 프로필 운영값 쓰기 API는 행동모델 버전을 입력받지 않으며 새 행의 V5 표식은 엔티티 코드가 기록한다.
 - V5 실행값은 `AutoParticipantV5ModelParameters.codeDefined()`의 불변 코드값이며 정책 JSON·활성화 일정 테이블을 두지 않는다.
 - V5 일일 상태와 주문 스케줄은 새로 빈 상태에서 시작한다.
-- `represented_participant_count`와 `population_weight` 컬럼은 존재하지 않는다.
-- `stock_scaled_market_contract.engine_participant_count`는 실제 활성 자동 참여자 계정 수와 같아야 한다.
-- `target_auto_submitted_order_count`는 양수이며 현재 150계정 기준 2,400건이다.
+- 폐기된 계좌별 `represented_participant_count`와 `population_weight` 컬럼은 존재하지 않는다. 계좌 한 개는 한 사람이다.
+- `stock_auto_profile_population_contract.execution_account_count`와 실행계좌 코호트 합계는 실제 활성 자동 실행계좌 수와 같아야 한다.
+- 인구 배율은 관심 이벤트·주문·체결 수량 어느 쪽에도 곱하지 않는다.
+- `target_auto_submitted_order_count`는 양수인 완료장 관찰값이며 계좌 수를 주문 강제로 환산하는 배율이 아니다.
 - 과거 `stock_order.auto_behavior_model_version` 값은 감사 이력이라 변경하지 않는다. 라이브 reader는 V5 주문만 읽는다.
 - V5 주문의 기존 `auto_policy_version` 값과 일일 상태·intent·캘리브레이션의 `model_version`은 숫자 모델 표식 `5`로 정규화한다. DB 정책 개정이나 활성화 순번으로 사용하지 않는다.
 - 제출수량·체결수량·취소잔량은 음수가 될 수 없고 체결·취소 누계는 제출수량을 초과할 수 없다.

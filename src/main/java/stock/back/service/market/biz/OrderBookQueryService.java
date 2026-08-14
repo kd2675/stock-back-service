@@ -44,14 +44,31 @@ public class OrderBookQueryService {
     public OrderBookResponse getOrderBook(String symbol) {
         String normalizedSymbol = requireEnabledOrderBookSymbol(symbol);
         List<OrderStatus> openStatuses = List.of(OrderStatus.PENDING, OrderStatus.PARTIALLY_FILLED);
+        LocalDateTime simulationNow = simulationClockService.currentMarketDateTime();
         var page = PageRequest.of(0, 10);
         List<OrderBookLevelResponse> bids = stockOrderRepository
-                .findBidLevels(normalizedSymbol, MarketType.ORDER_BOOK, OrderSide.BUY, OrderType.LIMIT, openStatuses, page)
+                .findBidLevels(
+                        normalizedSymbol,
+                        MarketType.ORDER_BOOK,
+                        OrderSide.BUY,
+                        OrderType.LIMIT,
+                        openStatuses,
+                        simulationNow,
+                        page
+                )
                 .stream()
                 .map(OrderBookResponseMapper::toLevel)
                 .toList();
         List<OrderBookLevelResponse> asks = stockOrderRepository
-                .findAskLevels(normalizedSymbol, MarketType.ORDER_BOOK, OrderSide.SELL, OrderType.LIMIT, openStatuses, page)
+                .findAskLevels(
+                        normalizedSymbol,
+                        MarketType.ORDER_BOOK,
+                        OrderSide.SELL,
+                        OrderType.LIMIT,
+                        openStatuses,
+                        simulationNow,
+                        page
+                )
                 .stream()
                 .map(OrderBookResponseMapper::toLevel)
                 .toList();

@@ -42,6 +42,7 @@
 - `GET /api/stock/v1/markets/institution-portfolios/recommendations` (`ADMIN`, 활성·개장 대기 종목 수 기준 권장 기관 개수·유통 시가총액 비중·운용 유형별 생성 프리셋·AUM과 위험 수치·선택 가능한 종목)
 - `POST /api/stock/v1/markets/institution-portfolios` (`ADMIN`, 실행 중에도 운용 유형과 선택 종목 기준 AUM으로 기관 1개를 생성하고 다음 개장부터 LIVE 운용 시작)
 - `POST /api/stock/v1/markets/institution-portfolios/{portfolioId}/cash-adjustments` (`ADMIN`, 기관 전용 계좌의 가용 현금을 입금·회수하고 외부 현금흐름 원장을 남김. 매수 예약금은 건드리지 않음)
+- `POST /api/stock/v1/markets/admin/scaled-market/population-expansions` (`ADMIN`, PRE_OPEN에서 기관·LP 수를 유지한 150,000 실제 자동참여자 계좌 확장을 준비합니다. 역할 총자산은 한국은행 2025년말 가계·비영리단체의 거주자 발행주식 및 출자지분 자산 1/100에서 활성 수동 개인 AUM을 뺀 값으로 맞춥니다. 배치는 계좌를 청크로 생성하고 최종 대사 뒤 한 번에 활성화하며 계좌별 인구·수량 배율은 사용하지 않습니다.)
 - `PATCH /api/stock/v1/markets/institution-portfolios/{portfolioId}/policy` (`ADMIN`, 표시명·운용 유형·목표 비중·위험 한도·결정 주기·종목별 위임을 다음 개장 정책으로 예약)
 - `POST /api/stock/v1/markets/institution-portfolios/{portfolioId}/suspend` (`ADMIN`, 실행 중 비상 중단. 정책 버전을 즉시 동결하고 대기 주문 의도·전용 계좌 미체결 주문과 예약을 정리)
 - `GET /api/stock/v1/markets/liquidity-mandates` (`ADMIN`, 전용 LP 계약·계정/STP·거래일 위험 상태 감사)
@@ -96,8 +97,12 @@
 ./gradlew :stock-back-service:bootRun --args='--spring.profiles.active=local-direct'
 ./gradlew :stock-back-service:compileJava
 ./gradlew :stock-back-service:test
+./gradlew :stock-back-service:mysqlTest
+./gradlew :stock-back-service:mysqlScaleTest
 scripts/stock-smoke.sh
 ```
+
+`mysqlScaleTest`는 별도 MySQL 8에 최대 150,000 실제 계좌를 적재해 계좌별 보유·현금흐름·체결요약과 27개 프로필 집계의 계좌수·현금·보유평가액·AUM·체결수를 대사하고 p99를 측정합니다. 결과는 `MYSQL_SCALE_RESULT`로 남기며 Docker가 없으면 통과로 간주하지 않습니다. 외부 서버 사용은 `_scale_test` 전용 빈 스키마와 명시적 확인값을 요구합니다. 이 검증은 주문·체결 동시 쓰기와 장기 hot-table 누적 용량을 대신 승인하지 않습니다.
 
 일반 `scripts/stock-smoke.sh`는 기본 종목을 가정하지 않습니다. `STOCK_SMOKE_EXPECT_SEEDED_MARKET=true` 또는 `STOCK_SMOKE_PLACE_ORDER=true`로 종목 기반 검증을 켤 때는 `STOCK_SMOKE_SYMBOL`을 명시해야 합니다. H2 smoke는 별도 smoke data를 넣기 때문에 wrapper에서 symbol을 명시합니다.
 

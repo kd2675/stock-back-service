@@ -2632,6 +2632,29 @@ class StockMysqlDdlContractTest {
     }
 
     @Test
+    void autoProfileCohortAlterDdl_isMysqlCompatibleAndSyncedWithBatch() throws IOException {
+        String backDdl = Files.readString(
+                Path.of("src/main/resources/db/ddl/stock_auto_profile_cohort_v6_alter.sql"),
+                StandardCharsets.UTF_8
+        );
+        String batchDdl = Files.readString(
+                Path.of("../stock-batch-service/src/main/resources/db/ddl/stock_auto_profile_cohort_v6_alter.sql"),
+                StandardCharsets.UTF_8
+        );
+
+        assertThat(normalizeSqlBlock(batchDdl)).isEqualTo(normalizeSqlBlock(backDdl));
+        assertThat(firstExecutableSqlLine(backDdl)).isEqualTo("USE STOCK_SERVICE;");
+        assertThat(backDdl).contains(
+                "information_schema.columns",
+                "information_schema.statistics",
+                "ADD COLUMN represented_population_count BIGINT NULL",
+                "ADD COLUMN execution_account_count INT NULL",
+                "ADD COLUMN partition_id INT NOT NULL DEFAULT 0"
+        );
+        assertThat(backDdl).doesNotContain("ADD COLUMN IF NOT EXISTS");
+    }
+
+    @Test
     void stockClearDataMaintenanceSql_clearsSimulationTradeHistoryAndClock() throws IOException {
         String stockAllDdl = readStockAllSql();
         String maintenanceSql = Files.readString(

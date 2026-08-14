@@ -162,6 +162,25 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "target_auto_participant_aum", "target_auto_participant_aum_rate",
                     "capital_basis", "created_at", "updated_at"
             )),
+            Map.entry("stock_auto_profile_cohort", Set.of(
+                    "profile_type", "represented_population_count",
+                    "execution_account_count", "target_aum",
+                    "target_partition_count", "attention_scale", "policy_version",
+                    "enabled", "updated_at"
+            )),
+            Map.entry("stock_auto_profile_runtime_state", Set.of(
+                    "profile_type", "next_forced_wakeup_at", "created_at", "updated_at"
+            )),
+            Map.entry("stock_auto_profile_population_contract", Set.of(
+                    "contract_version", "represented_population_count",
+                    "execution_account_count", "target_scaled_household_equity_aum",
+                    "manual_participant_aum_snapshot",
+                    "target_auto_participant_aum", "model_contract",
+                    "effective_business_date", "created_at", "updated_at"
+            )),
+            Map.entry("stock_auto_profile_symbol_config", Set.of(
+                    "profile_type", "symbol", "enabled", "intensity", "updated_at"
+            )),
             Map.entry("stock_auto_participant_v5_runtime_failure", Set.of(
                     "simulation_trade_date", "failed_at", "failure_stage",
                     "failure_class", "error_message", "created_at"
@@ -872,6 +891,9 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             "chk_stock_order_v5_auto_metadata", Set.of("origin_typeisnotnull")
     );
     private static final Map<String, Set<String>> REQUIRED_EXACT_CHECK_LITERALS = Map.ofEntries(
+            Map.entry("chk_stock_account_status_valid", Set.of(
+                    "preparing", "active", "detached", "closed"
+            )),
             Map.entry("chk_stock_account_participant_category", Set.of(
                     "manual_participant", "auto_participant", "institutional_investor",
                     "liquidity_provider", "issue_underwriter", "system_custody"
@@ -919,6 +941,14 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("stock_market_population_expansion", Set.of(
                     "uk_stock_market_population_expansion_target",
                     "idx_stock_market_population_expansion_date"
+            )),
+            Map.entry("stock_market_population_expansion_work", Set.of(
+                    "idx_stock_population_work_due"
+            )),
+            Map.entry("stock_market_population_expansion_account", Set.of(
+                    "uk_stock_population_account_target",
+                    "uk_stock_population_account_user_key",
+                    "idx_stock_population_account_expansion"
             )),
             Map.entry("stock_account_asset_transfer", Set.of(
                     "uk_stock_account_asset_transfer_allocation",
@@ -1551,6 +1581,27 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "target_auto_participant_aum", "target_auto_participant_aum_rate",
                 "capital_basis", "created_at", "updated_at"
         ));
+        requirements.put("stock_auto_profile_cohort", Set.of(
+                "profile_type", "represented_population_count",
+                "execution_account_count", "target_aum",
+                "target_partition_count", "attention_scale", "policy_version",
+                "enabled", "updated_at"
+        ));
+        requirements.put("stock_auto_profile_runtime_state", Set.of(
+                "profile_type", "last_evaluated_at", "last_order_at",
+                "next_forced_wakeup_at", "wakeup_cursor_user_key",
+                "created_at", "updated_at"
+        ));
+        requirements.put("stock_auto_profile_population_contract", Set.of(
+                "contract_version", "represented_population_count",
+                "execution_account_count", "target_scaled_household_equity_aum",
+                "manual_participant_aum_snapshot",
+                "target_auto_participant_aum", "model_contract",
+                "effective_business_date", "created_at", "updated_at"
+        ));
+        requirements.put("stock_auto_profile_symbol_config", Set.of(
+                "profile_type", "symbol", "enabled", "intensity", "updated_at"
+        ));
         requirements.put("stock_scaled_market_rebase_plan", Set.of(
                 "plan_id", "contract_version", "rebase_stage",
                 "source_close_run_id", "source_business_date",
@@ -1845,7 +1896,7 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 )
         );
         requirements.put("stock_auto_participant_v5_order_schedule", Set.of(
-                "account_id", "user_key", "profile_type", "behavior_model_version",
+                "account_id", "user_key", "profile_type", "partition_id", "behavior_model_version",
                 "simulation_trade_date", "next_attention_at", "next_profile_evaluation_at",
                 "next_execution_retry_at", "next_run_at",
                 "last_run_at", "lease_until", "lease_owner", "priority", "created_at", "updated_at"
@@ -2126,7 +2177,24 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                 "source_institution_portfolio_count", "target_institution_portfolio_count",
                 "auto_cash_amount", "auto_holding_quantity", "auto_holding_cost_amount",
                 "institution_cash_amount", "institution_holding_quantity",
-                "institution_holding_cost_amount", "effective_business_date", "status"
+                "institution_holding_cost_amount", "effective_business_date", "status",
+                "target_auto_participant_aum", "source_work_count",
+                "completed_source_work_count", "failure_message", "completed_at"
+        ));
+        requirements.put("stock_market_population_expansion_work", Set.of(
+                "expansion_id", "source_account_id", "source_user_key", "profile_type",
+                "target_group_size", "generated_child_count", "source_cash_amount",
+                "source_recurring_cash_amount", "recurring_cash_interval_value",
+                "recurring_cash_interval_unit", "status", "failure_message", "updated_at"
+        ));
+        requirements.put("stock_market_population_expansion_account", Set.of(
+                "expansion_id", "source_account_id", "child_ordinal", "account_id",
+                "user_key", "profile_type", "allocated_cash_amount",
+                "allocated_recurring_cash_amount", "created_at"
+        ));
+        requirements.put("stock_market_population_expansion_holding", Set.of(
+                "expansion_id", "source_account_id", "symbol", "quantity",
+                "reserved_quantity", "average_price"
         ));
         requirements.put("stock_account_asset_transfer", Set.of(
                 "transfer_id", "expansion_id", "source_account_id", "target_account_id",

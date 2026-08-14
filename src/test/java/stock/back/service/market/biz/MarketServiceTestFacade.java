@@ -269,7 +269,7 @@ public class MarketServiceTestFacade {
 
     @Transactional(readOnly = true)
     public AutoMarketStatusResponse getAutoMarketStatus(boolean includeParticipantSymbolConfigs) {
-        return autoMarketStatusQueryService.getAutoMarketStatus(includeParticipantSymbolConfigs);
+        return autoMarketStatusQueryService.getAutoMarketStatus();
     }
 
     @Transactional(readOnly = true)
@@ -282,12 +282,9 @@ public class MarketServiceTestFacade {
     ) {
         return autoMarketStatusQueryService.getAutoMarketStatus(
                 includeConfigs,
-                includeParticipants,
-                includeParticipantSymbolConfigs,
                 includeParticipantProfileConfigs,
                 includeRuntimeMetrics,
-                true,
-                null
+                true
         );
     }
 
@@ -303,12 +300,9 @@ public class MarketServiceTestFacade {
     ) {
         return autoMarketStatusQueryService.getAutoMarketStatus(
                 includeConfigs,
-                includeParticipants,
-                includeParticipantSymbolConfigs,
                 includeParticipantProfileConfigs,
                 includeRuntimeMetrics,
-                includeSalaryEligibility,
-                participantSymbolConfigUserKey
+                includeSalaryEligibility
         );
     }
 

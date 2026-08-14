@@ -23,8 +23,6 @@ import stock.back.service.market.vo.AutoMarketConfigResponse;
 import stock.back.service.market.vo.AutoMarketDailyRegimeResponse;
 import stock.back.service.market.vo.AutoMarketStatusResponse;
 import stock.back.service.market.vo.AutoParticipantProfileConfigResponse;
-import stock.back.service.market.vo.AutoParticipantResponse;
-import stock.back.service.market.vo.AutoParticipantSymbolConfigResponse;
 
 @Service
 @RequiredArgsConstructor
@@ -42,60 +40,22 @@ public class AutoMarketStatusQueryService {
     @Transactional(readOnly = true)
     public AutoMarketStatusResponse getAutoMarketStatus() {
         return getAutoMarketStatus(AutoMarketStatusQueryOptions.of(
-                true, true, true, true, true, true, null
-        ));
-    }
-
-    @Transactional(readOnly = true)
-    public AutoMarketStatusResponse getAutoMarketStatus(boolean includeParticipantSymbolConfigs) {
-        return getAutoMarketStatus(AutoMarketStatusQueryOptions.of(
-                true,
-                true,
-                includeParticipantSymbolConfigs,
-                true,
-                true,
-                true,
-                null
+                true, true, true, true
         ));
     }
 
     @Transactional(readOnly = true)
     public AutoMarketStatusResponse getAutoMarketStatus(
             boolean includeConfigs,
-            boolean includeParticipants,
-            boolean includeParticipantSymbolConfigs,
-            boolean includeParticipantProfileConfigs,
-            boolean includeRuntimeMetrics
-    ) {
-        return getAutoMarketStatus(AutoMarketStatusQueryOptions.of(
-                includeConfigs,
-                includeParticipants,
-                includeParticipantSymbolConfigs,
-                includeParticipantProfileConfigs,
-                includeRuntimeMetrics,
-                true,
-                null
-        ));
-    }
-
-    @Transactional(readOnly = true)
-    public AutoMarketStatusResponse getAutoMarketStatus(
-            boolean includeConfigs,
-            boolean includeParticipants,
-            boolean includeParticipantSymbolConfigs,
             boolean includeParticipantProfileConfigs,
             boolean includeRuntimeMetrics,
-            boolean includeSalaryEligibility,
-            String participantSymbolConfigUserKey
+            boolean includeSalaryEligibility
     ) {
         return getAutoMarketStatus(AutoMarketStatusQueryOptions.of(
                 includeConfigs,
-                includeParticipants,
-                includeParticipantSymbolConfigs,
                 includeParticipantProfileConfigs,
                 includeRuntimeMetrics,
-                includeSalaryEligibility,
-                participantSymbolConfigUserKey
+                includeSalaryEligibility
         ));
     }
 
@@ -125,24 +85,13 @@ public class AutoMarketStatusQueryService {
                         .map(config -> AutoMarketStatusResponseMapper.toMarketConfig(config, dailyRegimesBySymbol.get(config.getSymbol())))
                         .toList()
                 : List.of();
-        List<AutoParticipantResponse> participants = options.shouldLoadParticipants()
-                ? autoMarketStatusDataLoader.loadAutoParticipantStatusResponses()
-                : List.of();
-        List<AutoParticipantSymbolConfigTarget> participantSymbolConfigTargets = options.includeParticipantSymbolConfigs()
-                ? autoMarketStatusDataLoader.resolveAutoParticipantSymbolConfigTargets(participants, options.participantSymbolConfigUserKey())
-                : List.of();
-        List<AutoParticipantSymbolConfigResponse> participantSymbolConfigs = options.includeParticipantSymbolConfigs()
-                ? autoMarketStatusDataLoader.loadEffectiveAutoParticipantSymbolConfigs(participantSymbolConfigTargets, configEntities)
-                : List.of();
         List<AutoParticipantProfileConfigResponse> participantProfileConfigs = options.includeParticipantProfileConfigs()
                 ? getAutoParticipantProfileConfigs()
                 : List.of();
         long configCount = options.shouldLoadConfigs() ? configEntities.size() : stockAutoMarketConfigRepository.count();
-        long participantCount = options.shouldLoadParticipants() ? participants.size() : stockAutoParticipantRepository.countByWithdrawnAtIsNull();
+        long participantCount = stockAutoParticipantRepository.countByWithdrawnAtIsNull();
         long participantProfileConfigCount = AutoParticipantProfileType.values().length;
-        long enabledParticipantCount = options.shouldLoadParticipants()
-                ? participants.stream().filter(AutoParticipantResponse::enabled).count()
-                : stockAutoParticipantRepository.countByEnabledTrueAndWithdrawnAtIsNull();
+        long enabledParticipantCount = stockAutoParticipantRepository.countByEnabledTrueAndWithdrawnAtIsNull();
         long salaryEligibleParticipantCount = options.includeSalaryEligibility()
                 ? autoMarketSummaryStatusQuery.countSalaryEligibleAutoParticipants()
                 : 0L;
@@ -170,8 +119,6 @@ public class AutoMarketStatusQueryService {
                         todayAutoExecutionCount
                 ),
                 configs,
-                participants,
-                participantSymbolConfigs,
                 participantProfileConfigs
         );
     }
@@ -192,8 +139,6 @@ public class AutoMarketStatusQueryService {
                         response.todayAutoExecutionCount()
                 ),
                 response.configs(),
-                response.participants(),
-                response.participantSymbolConfigs(),
                 response.participantProfileConfigs()
         );
     }

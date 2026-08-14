@@ -1,5 +1,5 @@
 <!-- Parent: ../AGENTS.md -->
-<!-- Updated: 2026-08-06 -->
+<!-- Updated: 2026-08-12 -->
 
 # stock-back-service
 
@@ -29,9 +29,10 @@
 - `GET|POST /api/stock/v1/markets/admin/news` (`ADMIN`, 구조화 사실 조회·등록)
 - `GET /api/stock/v1/markets/admin/news/storylines` (`ADMIN`, 종목별 자동 뉴스 패턴·단계·다음 후보시각 조회)
 - `POST /api/stock/v1/markets/admin/news/{publicationId}/corrections|retraction` (`ADMIN`, append-only 정정·철회)
-- `GET /api/stock/v1/markets/auto-market/participants?lifecycleScope=CURRENT|WITHDRAWN` (`ADMIN`)
-- `GET /api/stock/v1/markets/auto-market/participants/overviews?lifecycleScope=CURRENT|WITHDRAWN` (`ADMIN`, 계좌·보유·주문·체결 요약)
-- `GET /api/stock/v1/markets/auto-market/participants/symbol-configs?lifecycleScope=CURRENT|WITHDRAWN` (`ADMIN`, 저장된 종목별 전략)
+- `GET /api/stock/v1/markets/auto-market/profile-overviews` (`ADMIN`, 27개 프로필별 실제 계좌·자산·주문·체결 집계)
+- `GET /api/stock/v1/markets/auto-market/profile-cohorts` (`ADMIN`, 프로필별 실제 인구·계좌·AUM·파티션 운영 계약)
+- `GET /api/stock/v1/markets/auto-market/profile-population-contract` (`ADMIN`, 150,000 실제 계좌와 한국은행 가계·비영리단체 거주자 지분자산 1/100 계약)
+- 자동참여자 개인 계좌 조회·설정 API는 제공하지 않으며 개인 원장은 주문·체결·회계 정합성의 내부 권위 데이터로만 유지합니다.
 - `GET /api/stock/v1/markets/admin/investor-flow-summary` (`ADMIN`, 현재 계좌 역할 기준 거래일 비동기 요약)
 - `GET /api/stock/v1/markets/admin/investor-flow-history` (`ADMIN`, 오늘은 비동기 요약, 과거 거래일은 권위 있는 full-market cycle의 역할 동결 스냅샷과 집계 상태를 반환)
 - `GET /api/stock/v1/markets/admin/market-index` (`ADMIN`, 활성 1/100 계약의 MATURE 종목 전체 장 지수. 장중 현재가, 장마감 고정가, 완료 일별 스냅샷 순으로 같은 거래일 값을 반환)
@@ -55,6 +56,7 @@
 - `GET /api/stock/v1/markets/system-custody` (`ADMIN`, 탈퇴·발행 대기·잠금 시스템 보관계정의 권장 개수와 실제 잔고)
 - `GET /api/stock/v1/markets/auto-market/v5/operations` (`ADMIN`, 배포 코드에 고정된 V5 모델 식별자와 일일 상태·완료장 검증 조회. V5 설정·활성화·리비전 API는 없음)
 - `GET /api/stock/v1/markets/admin/scaled-market/overview` (`ADMIN`, 1/100 시장 계약과 단계별 대사)
+- `POST /api/stock/v1/markets/admin/scaled-market/population-expansions` (`ADMIN`, 기관·LP를 유지하고 자동참여자 역할 총자산을 보존한 150,000 실제 계좌 확장을 준비. 배치가 1,000계좌 이하 청크로 PREPARING 계좌를 만든 뒤 자산·계약을 원자적으로 활성화하며 현실 43,200초/시뮬레이션 일 이상에서만 허용)
 - `/api/stock/v1/markets/admin/scaled-market/contracts/{contractVersion}/**` (`ADMIN`, 성숙·유동성·주식·가격·역할 용량·역할 재배분 계획 생성과 계약 예약)
 - `/api/stock/v1/markets/admin/scaled-market/*-plans/{planId}[/schedule]` (`ADMIN`, 계획 조회와 다음 안전 개장일 예약)
 - `POST /api/stock/v1/markets/admin/scaled-market/contracts/{contractVersion}/symbols/{symbol}/liquidity-distribution-plans` (`ADMIN`, 수동·인수 보유를 전용 LP가 실제 주문장 체결로 인수하는 단일 감사 계획 생성)
@@ -80,6 +82,8 @@
 ./gradlew :stock-back-service:bootRun --args='--spring.profiles.active=local-direct'
 ./gradlew :stock-back-service:compileJava
 ./gradlew :stock-back-service:test
+./gradlew :stock-back-service:mysqlTest
+./gradlew :stock-back-service:mysqlScaleTest
 ```
 
 ## Operational Notes

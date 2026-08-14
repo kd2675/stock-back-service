@@ -36,6 +36,9 @@ TRUNCATE TABLE stock_corporate_action_entitlement;
 TRUNCATE TABLE stock_execution;
 TRUNCATE TABLE stock_execution_account_day_summary;
 TRUNCATE TABLE stock_account_asset_transfer;
+TRUNCATE TABLE stock_market_population_expansion_holding;
+TRUNCATE TABLE stock_market_population_expansion_account;
+TRUNCATE TABLE stock_market_population_expansion_work;
 TRUNCATE TABLE stock_market_population_expansion;
 TRUNCATE TABLE stock_account_cash_flow;
 TRUNCATE TABLE stock_auto_participant_cash_flow_run;
@@ -74,6 +77,7 @@ TRUNCATE TABLE stock_order;
 TRUNCATE TABLE stock_market_reference_volume_snapshot;
 TRUNCATE TABLE stock_auto_participant_execution_retry;
 TRUNCATE TABLE stock_auto_participant_v5_order_schedule;
+TRUNCATE TABLE stock_auto_profile_runtime_state;
 
 TRUNCATE TABLE stock_price_tick;
 -- INITIAL_ISSUE is structural provenance for preserved instruments, underwriting
@@ -97,7 +101,7 @@ INSERT INTO stock_simulation_clock(
 VALUES (
     'DEFAULT',
     CURDATE(),
-    7200,
+    43200,
     0,
     false,
     null,

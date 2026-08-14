@@ -187,6 +187,10 @@ public class BatchJobRuntimeControlService {
         put(createdDefinitions, BatchJobNames.ISSUE_UNDERWRITER_MARKET);
         put(createdDefinitions, BatchJobNames.INSTITUTION_MARKET);
         put(createdDefinitions, BatchJobNames.AUTO_PARTICIPANT_CASH_FLOW);
+        put(
+                createdDefinitions,
+                BatchJobNames.AUTO_PARTICIPANT_POPULATION_EXPANSION
+        );
         put(createdDefinitions, BatchJobNames.MARKET_CLOSE_ROLLOVER);
         put(createdDefinitions, BatchJobNames.PORTFOLIO_SETTLEMENT);
         put(createdDefinitions, BatchJobNames.HOLDING_CLEANUP);

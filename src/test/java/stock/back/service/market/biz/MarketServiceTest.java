@@ -69,6 +69,7 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -584,44 +585,18 @@ class MarketServiceTest {
     }
 
     @Test
-    void getAutoMarketStatus_withoutSavedParticipantSymbolConfig_returnsEffectiveFallbackStrategies() {
+    void getAutoMarketStatus_defaultReturnsProfileLevelStatusOnly() {
         StockAutoMarketConfig marketConfig = StockAutoMarketConfig.defaults("ZQ001", 4);
         marketConfig.update(true, 4, 15);
-        LocalDateTime updatedAt = LocalDateTime.of(2026, 6, 30, 9, 30);
         when(stockAutoMarketConfigRepository.findAll()).thenReturn(List.of(marketConfig));
-        stubAutoParticipantStatusQuery(new AutoParticipantResponse(
-                "stock-auto-001",
-                "자동 참여자 1",
-                true,
-                AutoParticipantProfileType.defaultType().name(),
-                null,
-                null,
-                null,
-                10L,
-                StockAccountStatus.ACTIVE.name(),
-                new BigDecimal("123000.00"),
-                updatedAt,
-                updatedAt,
-                null
-        ));
-        when(stockAutoParticipantSymbolConfigRepository.findByUserKeyInOrderByUserKeyAscSymbolAsc(List.of("stock-auto-001"))).thenReturn(List.of());
+        when(stockAutoParticipantRepository.countByWithdrawnAtIsNull()).thenReturn(1L);
+        when(stockAutoParticipantRepository.countByEnabledTrueAndWithdrawnAtIsNull()).thenReturn(1L);
         when(stockOrderRepository.countOpenAutoOrders(any(), any())).thenReturn(0L);
 
         var response = marketService.getAutoMarketStatus();
 
         assertThat(response.enabled()).isTrue();
-        assertThat(response.participants()).hasSize(1);
-        assertThat(response.participants().get(0).accountId()).isEqualTo(10L);
-        assertThat(response.participants().get(0).accountStatus()).isEqualTo("ACTIVE");
-        assertThat(response.participants().get(0).cashBalance()).isEqualByComparingTo(new BigDecimal("123000.00"));
-        assertThat(response.participantSymbolConfigs()).hasSize(1);
-        assertThat(response.participantSymbolConfigs().get(0).userKey()).isEqualTo("stock-auto-001");
-        assertThat(response.participantSymbolConfigs().get(0).symbol()).isEqualTo("ZQ001");
-        assertThat(response.participantSymbolConfigs().get(0).intensity()).isEqualTo(5);
         assertThat(response.enabledParticipantCount()).isEqualTo(1L);
-        verify(stockAutoParticipantRepository, never()).findByWithdrawnAtIsNullOrderByUserKeyAsc();
-        verify(stockAccountRepository, never()).findAllByUserKeyIn(org.mockito.ArgumentMatchers.anyCollection());
-        verify(stockAutoParticipantRepository, never()).countByEnabledTrueAndWithdrawnAtIsNull();
     }
 
     @Test
@@ -629,7 +604,8 @@ class MarketServiceTest {
         StockAutoMarketConfig marketConfig = StockAutoMarketConfig.defaults("ZQ001", 4);
         marketConfig.update(true, 5, 90);
         when(stockAutoMarketConfigRepository.findAll()).thenReturn(List.of(marketConfig));
-        stubAutoParticipantStatusQuery();
+        when(stockAutoParticipantRepository.countByWithdrawnAtIsNull()).thenReturn(1L);
+        when(stockAutoParticipantRepository.countByEnabledTrueAndWithdrawnAtIsNull()).thenReturn(1L);
         when(stockOrderRepository.countOpenAutoOrders(any(), any())).thenReturn(0L);
         doAnswer(invocation -> {
             @SuppressWarnings("unchecked")
@@ -672,38 +648,21 @@ class MarketServiceTest {
     }
 
     @Test
-    void getAutoMarketStatus_withoutParticipantSymbolConfigExpansion_skipsParticipantSymbolConfigLookup() {
-        LocalDateTime updatedAt = LocalDateTime.of(2026, 6, 30, 9, 30);
-        AutoParticipantResponse participant = new AutoParticipantResponse(
-                "stock-auto-001",
-                "자동 참여자 1",
-                true,
-                AutoParticipantProfileType.defaultType().name(),
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                updatedAt,
-                updatedAt,
-                null
-        );
+    void getAutoMarketStatus_legacyIndividualExpansionFlag_doesNotLoadIndividualCollections() {
         StockAutoMarketConfig marketConfig = StockAutoMarketConfig.defaults("ZQ001", 4);
         when(stockAutoMarketConfigRepository.findAll()).thenReturn(List.of(marketConfig));
-        stubAutoParticipantStatusQuery(participant);
+        when(stockAutoParticipantRepository.countByWithdrawnAtIsNull()).thenReturn(1L);
+        when(stockAutoParticipantRepository.countByEnabledTrueAndWithdrawnAtIsNull()).thenReturn(1L);
         when(stockOrderRepository.countOpenAutoOrders(any(), any())).thenReturn(0L);
 
         var response = marketService.getAutoMarketStatus(false);
 
-        assertThat(response.participants()).hasSize(1);
         assertThat(response.configs()).hasSize(1);
-        assertThat(response.participantSymbolConfigs()).isEmpty();
         assertThat(response.enabledParticipantCount()).isEqualTo(1L);
         verify(stockAutoParticipantRepository, never()).findByWithdrawnAtIsNullOrderByUserKeyAsc();
         verify(stockAccountRepository, never()).findAllByUserKeyIn(org.mockito.ArgumentMatchers.anyCollection());
         verify(stockAutoParticipantSymbolConfigRepository, never()).findByUserKeyInOrderByUserKeyAscSymbolAsc(any());
-        verify(stockAutoParticipantRepository, never()).countByEnabledTrueAndWithdrawnAtIsNull();
+        verify(stockAutoParticipantRepository).countByEnabledTrueAndWithdrawnAtIsNull();
     }
 
     @Test
@@ -721,8 +680,6 @@ class MarketServiceTest {
         assertThat(response.openAutoOrderCount()).isZero();
         assertThat(response.todayAutoExecutionCount()).isZero();
         assertThat(response.configs()).isEmpty();
-        assertThat(response.participants()).isEmpty();
-        assertThat(response.participantSymbolConfigs()).isEmpty();
         assertThat(response.participantProfileConfigs()).isEmpty();
         verify(stockAutoMarketConfigRepository, never()).findAll();
         verify(stockAutoParticipantRepository, never()).findByWithdrawnAtIsNullOrderByUserKeyAsc();
@@ -790,6 +747,24 @@ class MarketServiceTest {
         LocalDateTime lastExecutionAt = simulationDayStart.plusMinutes(20);
 
         insertProfileOverviewFixture(realJdbcTemplate, lastOrderAt, lastTerminalOrderAt, lastExecutionAt);
+        realJdbcTemplate.update(
+                "insert into stock_auto_participant(user_key, enabled, profile_type, withdrawn_at) values (?, false, ?, null)",
+                "stock-auto-preparing",
+                AutoParticipantProfileType.MOMENTUM_FOLLOWER.name()
+        );
+        realJdbcTemplate.update(
+                "insert into stock_account(id, user_key, status, participant_category, cash_balance) values (?, ?, 'PREPARING', 'AUTO_PARTICIPANT', ?)",
+                14L,
+                "stock-auto-preparing",
+                new BigDecimal("999999.00")
+        );
+        realJdbcTemplate.update(
+                "insert into stock_holding(account_id, symbol, quantity, reserved_quantity, average_price) values (?, ?, ?, 0, ?)",
+                14L,
+                "STOCK001",
+                999999L,
+                BigDecimal.ONE
+        );
 
         List<AutoParticipantProfileOverviewResponse> response = service.getAutoParticipantProfileOverviews();
 
@@ -814,11 +789,66 @@ class MarketServiceTest {
         assertThat(overview.todayBuyQuantity()).isEqualTo(80);
         assertThat(overview.todaySellQuantity()).isEqualTo(20);
         assertThat(overview.todayGrossAmount()).isEqualByComparingTo(new BigDecimal("900.00"));
+        assertThat(overview.strategyCount()).isEqualTo(2);
+        assertThat(overview.enabledStrategyCount()).isEqualTo(1);
         assertThat(overview.symbolHoldings()).hasSize(2);
         assertThat(overview.symbolHoldings().get(0).symbol()).isEqualTo("STOCK001");
         assertThat(overview.symbolHoldings().get(0).quantity()).isEqualTo(100);
         assertThat(overview.symbolHoldings().get(1).symbol()).isEqualTo("STOCK002");
         assertThat(overview.symbolHoldings().get(1).quantity()).isEqualTo(50);
+    }
+
+    @Test
+    void getAutoParticipantProfileOverviews_oneHundredFiftyThousandAccounts_returnsOnlyProfileGroups() {
+        JdbcTemplate template = createAutoParticipantProfileOverviewJdbcTemplate();
+        AutoParticipantProfileType[] profileTypes = AutoParticipantProfileType.values();
+        int targetAccountCount = 150_000;
+        int batchSize = 1_000;
+        for (int start = 0; start < targetAccountCount; start += batchSize) {
+            int end = Math.min(targetAccountCount, start + batchSize);
+            List<Object[]> participants = new ArrayList<>(end - start);
+            List<Object[]> accounts = new ArrayList<>(end - start);
+            for (int index = start; index < end; index++) {
+                String userKey = "scale-auto-" + index;
+                String profileType = profileTypes[index % profileTypes.length].name();
+                participants.add(new Object[]{userKey, true, profileType});
+                accounts.add(new Object[]{index + 1L, userKey, BigDecimal.ONE});
+            }
+            template.batchUpdate(
+                    "insert into stock_auto_participant(user_key, enabled, profile_type, withdrawn_at) values (?, ?, ?, null)",
+                    participants
+            );
+            template.batchUpdate(
+                    "insert into stock_account(id, user_key, cash_balance) values (?, ?, ?)",
+                    accounts
+            );
+        }
+        for (AutoParticipantProfileType profileType : profileTypes) {
+            template.update(
+                    "insert into stock_auto_profile_symbol_config(profile_type, symbol, enabled) values (?, 'STOCK001', true)",
+                    profileType.name()
+            );
+        }
+        SimulationClockService simulationClockService = mock(SimulationClockService.class);
+        when(simulationClockService.currentMarketDayStart()).thenReturn(SimulationDayClock.currentDayStart());
+        when(simulationClockService.currentMarketDateTime()).thenReturn(SimulationDayClock.currentDayStart().plusDays(1));
+        AutoParticipantProfileOverviewQueryService service = new AutoParticipantProfileOverviewQueryService(
+                template,
+                simulationClockService,
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry()
+        );
+
+        List<AutoParticipantProfileOverviewResponse> response = service.getAutoParticipantProfileOverviews();
+
+        assertThat(List.of(
+                (long) response.size(),
+                response.stream().mapToLong(AutoParticipantProfileOverviewResponse::totalCount).sum(),
+                response.stream().mapToLong(AutoParticipantProfileOverviewResponse::accountCount).sum()
+        )).containsExactly(
+                (long) profileTypes.length,
+                (long) targetAccountCount,
+                (long) targetAccountCount
+        );
     }
 
     @Test
@@ -855,7 +885,7 @@ class MarketServiceTest {
         ));
         template.execute("""
                 create table stock_auto_participant (
-                    user_key varchar(64) not null,
+                    user_key varchar(64) primary key,
                     withdrawn_at timestamp null
                 )
                 """);
@@ -1112,7 +1142,6 @@ class MarketServiceTest {
         );
         when(stockAutoParticipantProfileConfigRepository.findAllByOrderByProfileTypeAsc()).thenReturn(List.of(config));
         when(stockAutoMarketConfigRepository.findAll()).thenReturn(List.of());
-        stubAutoParticipantStatusQuery();
 
         var response = marketService.getAutoMarketStatus();
 
@@ -1181,8 +1210,10 @@ class MarketServiceTest {
                 """);
         template.execute("""
                 create table stock_account (
-                    id bigint not null,
-                    user_key varchar(64) not null,
+                    id bigint primary key,
+                    user_key varchar(64) not null unique,
+                    status varchar(20) not null default 'ACTIVE',
+                    participant_category varchar(40) not null default 'AUTO_PARTICIPANT',
                     cash_balance decimal(19, 2) not null
                 )
                 """);
@@ -1259,9 +1290,11 @@ class MarketServiceTest {
                 )
                 """);
         template.execute("""
-                create table stock_auto_participant_symbol_config (
-                    user_key varchar(64) not null,
-                    enabled boolean not null
+                create table stock_auto_profile_symbol_config (
+                    profile_type varchar(40) not null,
+                    symbol varchar(20) not null,
+                    enabled boolean not null,
+                    primary key (profile_type, symbol)
                 )
                 """);
         return template;
@@ -1278,6 +1311,7 @@ class MarketServiceTest {
         template.update("insert into stock_auto_participant(user_key, enabled, profile_type, withdrawn_at) values (?, false, ?, null)", "stock-auto-003", AutoParticipantProfileType.MOMENTUM_FOLLOWER.name());
         template.update("insert into stock_account(id, user_key, cash_balance) values (?, ?, ?)", 11L, "stock-auto-001", new BigDecimal("500.00"));
         template.update("insert into stock_account(id, user_key, cash_balance) values (?, ?, ?)", 12L, "stock-auto-002", new BigDecimal("400.00"));
+        template.update("insert into stock_account(id, user_key, cash_balance) values (?, ?, ?)", 13L, "stock-auto-003", BigDecimal.ZERO);
         template.update(
                 "insert into stock_order(account_id, market_type, side, status, quantity, filled_quantity, reserved_cash, created_at) values (?, 'ORDER_BOOK', ?, ?, ?, ?, ?, ?)",
                 11L,
@@ -1324,11 +1358,14 @@ class MarketServiceTest {
         template.update("insert into stock_execution(account_id, side, quantity, gross_amount, source, executed_at) values (?, ?, ?, ?, 'INTERNAL_ORDER_BOOK', ?)", 12L, "BUY", 1L, BigDecimal.ONE, lastExecutionAt.minusHours(3));
         template.update("insert into stock_execution_account_day_summary(simulation_trade_date, account_id, execution_count, buy_quantity, sell_quantity, gross_amount, last_executed_at, updated_at) values (?, ?, 1, 80, 0, 600.00, ?, ?)", lastExecutionAt.toLocalDate(), 11L, lastExecutionAt, lastExecutionAt);
         template.update("insert into stock_execution_account_day_summary(simulation_trade_date, account_id, execution_count, buy_quantity, sell_quantity, gross_amount, last_executed_at, updated_at) values (?, ?, 1, 0, 20, 300.00, ?, ?)", lastExecutionAt.toLocalDate(), 12L, lastExecutionAt.minusMinutes(1), lastExecutionAt);
-        template.update("insert into stock_auto_participant_symbol_config(user_key, enabled) values (?, true)", "stock-auto-001");
-        template.update("insert into stock_auto_participant_symbol_config(user_key, enabled) values (?, true)", "stock-auto-002");
-        template.update("insert into stock_auto_participant_symbol_config(user_key, enabled) values (?, false)", "stock-auto-002");
-        template.update("insert into stock_auto_participant_symbol_config(user_key, enabled) values (?, true)", "stock-auto-003");
-        template.update("insert into stock_auto_participant_symbol_config(user_key, enabled) values (?, false)", "stock-auto-003");
+        template.update(
+                "insert into stock_auto_profile_symbol_config(profile_type, symbol, enabled) values (?, 'STOCK001', true)",
+                AutoParticipantProfileType.MOMENTUM_FOLLOWER.name()
+        );
+        template.update(
+                "insert into stock_auto_profile_symbol_config(profile_type, symbol, enabled) values (?, 'STOCK002', false)",
+                AutoParticipantProfileType.MOMENTUM_FOLLOWER.name()
+        );
     }
 
     @Test
@@ -2011,6 +2048,7 @@ class MarketServiceTest {
                 org.mockito.ArgumentMatchers.eq(stock.back.service.database.entity.OrderSide.BUY),
                 org.mockito.ArgumentMatchers.eq(stock.back.service.database.entity.OrderType.LIMIT),
                 org.mockito.ArgumentMatchers.anyList(),
+                org.mockito.ArgumentMatchers.any(LocalDateTime.class),
                 org.mockito.ArgumentMatchers.any()
         )).thenReturn(List.of(bid));
         when(stockOrderRepository.findAskLevels(
@@ -2019,6 +2057,7 @@ class MarketServiceTest {
                 org.mockito.ArgumentMatchers.eq(stock.back.service.database.entity.OrderSide.SELL),
                 org.mockito.ArgumentMatchers.eq(stock.back.service.database.entity.OrderType.LIMIT),
                 org.mockito.ArgumentMatchers.anyList(),
+                org.mockito.ArgumentMatchers.any(LocalDateTime.class),
                 org.mockito.ArgumentMatchers.any()
         )).thenReturn(List.of(ask));
 
@@ -2041,6 +2080,7 @@ class MarketServiceTest {
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyList(),
+                org.mockito.ArgumentMatchers.any(LocalDateTime.class),
                 org.mockito.ArgumentMatchers.any()
         )).thenReturn(List.of());
         when(stockOrderRepository.findAskLevels(
@@ -2049,6 +2089,7 @@ class MarketServiceTest {
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyList(),
+                org.mockito.ArgumentMatchers.any(LocalDateTime.class),
                 org.mockito.ArgumentMatchers.any()
         )).thenReturn(List.of());
 
@@ -2182,8 +2223,6 @@ class MarketServiceTest {
                     includeSalaryEligibility ? salaryEligibleParticipantCount : 0L,
                     includeRuntimeMetrics ? openAutoOrderCount : 0L,
                     includeRuntimeMetrics ? todayAutoExecutionCount : 0L,
-                    List.of(),
-                    List.of(),
                     List.of(),
                     List.of()
             );

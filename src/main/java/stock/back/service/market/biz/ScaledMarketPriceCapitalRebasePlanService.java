@@ -35,6 +35,9 @@ public class ScaledMarketPriceCapitalRebasePlanService {
 
     private static final String PRICE_CAPITAL = "PRICE_CAPITAL";
     private static final String DRAFT = "DRAFT";
+    private static final String ACTIVE = "ACTIVE";
+    private static final String MANUAL_PARTICIPANT =
+            "MANUAL_PARTICIPANT";
     private static final String AUTO_PARTICIPANT = "AUTO_PARTICIPANT";
     private static final Set<String> ECONOMIC_CATEGORIES = Set.of(
             "MANUAL_PARTICIPANT",
@@ -81,7 +84,8 @@ public class ScaledMarketPriceCapitalRebasePlanService {
         ContractRow contract = lockContract(contractVersion);
         requireNoOpenPlan();
         requireAppliedSharePlan(contractVersion);
-        requireCompletedBaseline(contract);
+        RebaseBaseline baseline = resolveRebaseBaseline(contract);
+        requireCompletedBaseline(baseline);
         long sourceStateVersion = lockAndReadStateVersion();
         List<TargetSymbol> targets = lockTargets(contract);
         List<String> symbols = targets.stream()
@@ -95,9 +99,9 @@ public class ScaledMarketPriceCapitalRebasePlanService {
         List<AccountSource> accounts = lockCurrentAccounts();
         validateHoldingAccounts(holdings, accounts);
         List<BaselineAccount> baselineAccounts =
-                findAndValidateBaselineAccounts(contract, accounts);
+                findAndValidateBaselineAccounts(baseline, accounts);
         BigDecimal baselineMarketCapitalization =
-                findBaselineMarketCapitalization(contract, symbols);
+                findBaselineMarketCapitalization(baseline, symbols);
         PopulationContract population =
                 findPopulationContract(contractVersion);
 
@@ -127,6 +131,7 @@ public class ScaledMarketPriceCapitalRebasePlanService {
         );
         long planId = insertPlan(
                 contract,
+                baseline,
                 sourceStateVersion,
                 targetWeightedPrice,
                 reason,
@@ -186,7 +191,17 @@ public class ScaledMarketPriceCapitalRebasePlanService {
         }
         ContractRow contract = lockContract(plan.contractVersion());
         requireAppliedSharePlan(plan.contractVersion());
-        requireCompletedBaseline(contract);
+        RebaseBaseline baseline = resolveRebaseBaseline(contract);
+        requireCompletedBaseline(baseline);
+        if (baseline.closeRunId() != plan.sourceCloseRunId()
+                || !baseline.businessDate().equals(
+                        plan.sourceBusinessDate()
+                )) {
+            throw StockException.conflict(
+                    "Price-capital rebase baseline changed after draft "
+                            + "creation"
+            );
+        }
         List<TargetSymbol> targets = lockTargets(contract);
         List<String> symbols = targets.stream()
                 .map(TargetSymbol::symbol)
@@ -372,7 +387,7 @@ public class ScaledMarketPriceCapitalRebasePlanService {
                                target_market_capitalization
                           from stock_scaled_market_contract
                          where contract_version = ?
-                           and status = 'DRAFT'
+                           and status in ('DRAFT', 'ACTIVE')
                          for update
                         """,
                         (rs, rowNum) -> new ContractRow(
@@ -396,7 +411,8 @@ public class ScaledMarketPriceCapitalRebasePlanService {
                 .stream()
                 .findFirst()
                 .orElseThrow(() -> StockException.conflict(
-                        "Exactly one DRAFT scaled-market contract is required: "
+                        "Exactly one DRAFT or ACTIVE scaled-market contract is "
+                                + "required: "
                                 + contractVersion
                 ));
     }
@@ -443,9 +459,53 @@ public class ScaledMarketPriceCapitalRebasePlanService {
         }
     }
 
-    private void requireCompletedBaseline(ContractRow contract) {
-        if (contract.baselineCloseRunId() == null
-                || contract.baselineBusinessDate() == null) {
+    private RebaseBaseline resolveRebaseBaseline(ContractRow contract) {
+        if ("DRAFT".equals(contract.status())) {
+            if (contract.baselineCloseRunId() == null
+                    || contract.baselineBusinessDate() == null) {
+                throw StockException.conflict(
+                        "Price-capital rebase requires a pinned completed "
+                                + "baseline"
+                );
+            }
+            return new RebaseBaseline(
+                    contract.baselineCloseRunId(),
+                    contract.baselineBusinessDate()
+            );
+        }
+        return jdbcTemplate.query(
+                        """
+                        select close_run.id, close_run.business_date
+                          from stock_market_close_run close_run
+                          join stock_market_business_state state
+                            on state.state_id = 'DEFAULT'
+                           and state.active_business_date =
+                               close_run.business_date
+                         where close_run.symbol is null
+                           and close_run.status = 'COMPLETED'
+                         order by close_run.id desc
+                         limit 1
+                         for update
+                        """,
+                        (rs, rowNum) -> new RebaseBaseline(
+                                rs.getLong("id"),
+                                rs.getObject(
+                                        "business_date",
+                                        LocalDate.class
+                                )
+                        )
+                )
+                .stream()
+                .findFirst()
+                .orElseThrow(() -> StockException.conflict(
+                        "Active price-capital rebase requires the latest "
+                                + "completed full-market close"
+                ));
+    }
+
+    private void requireCompletedBaseline(RebaseBaseline baseline) {
+        if (baseline.closeRunId() <= 0L
+                || baseline.businessDate() == null) {
             throw StockException.conflict(
                     "Price-capital rebase requires a pinned completed baseline"
             );
@@ -460,14 +520,14 @@ public class ScaledMarketPriceCapitalRebasePlanService {
                            and status = 'COMPLETED'
                         """
                 )
-                .param("closeRunId", contract.baselineCloseRunId())
-                .param("businessDate", contract.baselineBusinessDate())
+                .param("closeRunId", baseline.closeRunId())
+                .param("businessDate", baseline.businessDate())
                 .query(Long.class)
                 .single();
         if (count == null || count != 1L) {
             throw StockException.conflict(
                     "Price-capital baseline run is not completed: "
-                            + contract.baselineCloseRunId()
+                            + baseline.closeRunId()
             );
         }
     }
@@ -824,7 +884,7 @@ public class ScaledMarketPriceCapitalRebasePlanService {
     }
 
     private List<BaselineAccount> findAndValidateBaselineAccounts(
-            ContractRow contract,
+            RebaseBaseline rebaseBaseline,
             List<AccountSource> accounts
     ) {
         List<Long> currentAccountIds = accounts.stream()
@@ -849,7 +909,7 @@ public class ScaledMarketPriceCapitalRebasePlanService {
                         new MapSqlParameterSource()
                                 .addValue(
                                         "closeRunId",
-                                        contract.baselineCloseRunId()
+                                        rebaseBaseline.closeRunId()
                                 )
                                 .addValue("accountIds", currentAccountIds),
                         (rs, rowNum) -> new BaselineAccount(
@@ -887,7 +947,7 @@ public class ScaledMarketPriceCapitalRebasePlanService {
     }
 
     private BigDecimal findBaselineMarketCapitalization(
-            ContractRow contract,
+            RebaseBaseline rebaseBaseline,
             List<String> symbols
     ) {
         BigDecimal value = jdbcClient.sql(
@@ -901,7 +961,7 @@ public class ScaledMarketPriceCapitalRebasePlanService {
                            and symbol in (:symbols)
                         """
                 )
-                .param("closeRunId", contract.baselineCloseRunId())
+                .param("closeRunId", rebaseBaseline.closeRunId())
                 .param("symbols", symbols)
                 .query(BigDecimal.class)
                 .single();
@@ -1052,7 +1112,13 @@ public class ScaledMarketPriceCapitalRebasePlanService {
             BigDecimal targetAumRate;
             BigDecimal targetAum;
             BigDecimal targetCash;
-            if (!ECONOMIC_CATEGORIES.contains(category)) {
+            if (ACTIVE.equals(contract.status())
+                    && MANUAL_PARTICIPANT.equals(category)) {
+                capitalBasis = "PRESERVE_BASELINE_AUM";
+                targetAumRate = null;
+                targetAum = baselineAum;
+                targetCash = money(targetAum.subtract(targetHolding));
+            } else if (!ECONOMIC_CATEGORIES.contains(category)) {
                 capitalBasis = "PRESERVE_SOURCE_CASH";
                 targetAumRate = null;
                 targetCash = sourceCash;
@@ -1065,9 +1131,11 @@ public class ScaledMarketPriceCapitalRebasePlanService {
                         contract.targetMarketCapitalization(),
                         10
                 );
-                if (!"PRESERVE_BASELINE_AUM_RATE".equals(
+                if (!("PRESERVE_BASELINE_AUM_RATE".equals(
                         population.capitalBasis()
-                )
+                ) || "EXTERNAL_REFERENCE".equals(
+                        population.capitalBasis()
+                ))
                         || targetAumRate.subtract(
                                 population.targetAumRate()
                         ).abs().compareTo(RATE_TOLERANCE) > 0) {
@@ -1248,6 +1316,7 @@ public class ScaledMarketPriceCapitalRebasePlanService {
 
     private long insertPlan(
             ContractRow contract,
+            RebaseBaseline baseline,
             long sourceStateVersion,
             BigDecimal targetWeightedPrice,
             String reason,
@@ -1275,8 +1344,8 @@ public class ScaledMarketPriceCapitalRebasePlanService {
                     Statement.RETURN_GENERATED_KEYS
             );
             statement.setLong(1, contract.contractVersion());
-            statement.setLong(2, contract.baselineCloseRunId());
-            statement.setObject(3, contract.baselineBusinessDate());
+            statement.setLong(2, baseline.closeRunId());
+            statement.setObject(3, baseline.businessDate());
             statement.setLong(4, sourceStateVersion);
             statement.setBigDecimal(5, targetWeightedPrice);
             statement.setString(6, reason);
@@ -1579,7 +1648,9 @@ public class ScaledMarketPriceCapitalRebasePlanService {
         return jdbcTemplate.query(
                         """
                         select plan_id, contract_version,
-                               source_state_version
+                               source_state_version,
+                               source_close_run_id,
+                               source_business_date
                           from stock_scaled_market_rebase_plan
                          where plan_id = ?
                            and rebase_stage = 'PRICE_CAPITAL'
@@ -1589,7 +1660,12 @@ public class ScaledMarketPriceCapitalRebasePlanService {
                         (rs, rowNum) -> new SchedulePlanRow(
                                 rs.getLong("plan_id"),
                                 rs.getLong("contract_version"),
-                                rs.getLong("source_state_version")
+                                rs.getLong("source_state_version"),
+                                rs.getLong("source_close_run_id"),
+                                rs.getObject(
+                                        "source_business_date",
+                                        LocalDate.class
+                                )
                         ),
                         planId
                 )
@@ -2017,6 +2093,12 @@ public class ScaledMarketPriceCapitalRebasePlanService {
     ) {
     }
 
+    private record RebaseBaseline(
+            long closeRunId,
+            LocalDate businessDate
+    ) {
+    }
+
     private record TargetSymbol(
             String symbol,
             long issuedShares,
@@ -2319,7 +2401,9 @@ public class ScaledMarketPriceCapitalRebasePlanService {
     private record SchedulePlanRow(
             long planId,
             long contractVersion,
-            long sourceStateVersion
+            long sourceStateVersion,
+            long sourceCloseRunId,
+            LocalDate sourceBusinessDate
     ) {
     }
 

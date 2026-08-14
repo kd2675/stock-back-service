@@ -83,7 +83,7 @@ dependencyManagement {
 
 tasks.named('test') {
     useJUnitPlatform {
-        excludeTags 'mysql'
+        excludeTags 'mysql', 'mysql-scale'
     }
 }
 
@@ -99,6 +99,39 @@ tasks.register('mysqlTest', Test) {
     shouldRunAfter tasks.named('test')
     useJUnitPlatform {
         includeTags 'mysql'
+    }
+}
+
+tasks.register('mysqlScaleTest', Test) {
+    description = 'Runs profile aggregation verification up to 150,000 actual automatic-participant accounts on MySQL.'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    shouldRunAfter tasks.named('mysqlTest')
+    useJUnitPlatform {
+        includeTags 'mysql-scale'
+    }
+    systemProperty(
+            'stock.mysql.scale.account-counts',
+            providers.gradleProperty('stockMysqlScaleAccountCounts')
+                    .orElse(providers.environmentVariable('STOCK_MYSQL_SCALE_ACCOUNT_COUNTS'))
+                    .orElse('150000')
+                    .get()
+    )
+    [
+            'stock.mysql.scale.jdbc-url'        : 'STOCK_MYSQL_SCALE_JDBC_URL',
+            'stock.mysql.scale.username'        : 'STOCK_MYSQL_SCALE_USERNAME',
+            'stock.mysql.scale.password'        : 'STOCK_MYSQL_SCALE_PASSWORD',
+            'stock.mysql.scale.external-confirm': 'STOCK_MYSQL_SCALE_EXTERNAL_CONFIRM',
+            'stock.mysql.scale.query-max-millis': 'STOCK_MYSQL_SCALE_QUERY_MAX_MILLIS',
+            'stock.mysql.scale.full-profile-overview-max-millis': 'STOCK_MYSQL_SCALE_FULL_PROFILE_OVERVIEW_MAX_MILLIS'
+    ].each { propertyName, environmentName ->
+        (System.getProperty(propertyName) ?: providers.environmentVariable(environmentName).orNull)?.with { value ->
+            systemProperty(propertyName, value)
+        }
+    }
+    testLogging {
+        showStandardStreams = true
     }
 }
 

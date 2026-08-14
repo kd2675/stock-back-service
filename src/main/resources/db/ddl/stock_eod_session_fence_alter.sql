@@ -78,7 +78,7 @@ SELECT 'DEFAULT',
              ) AS simulation_seconds_in_day
         FROM (
             SELECT COALESCE(source.base_simulation_date, CURRENT_DATE) AS base_simulation_date,
-                   GREATEST(COALESCE(source.real_seconds_per_simulation_day, 7200), 1)
+                   GREATEST(COALESCE(source.real_seconds_per_simulation_day, 43200), 1)
                        AS real_seconds_per_simulation_day,
                    GREATEST(
                        COALESCE(source.accumulated_real_seconds, 0)

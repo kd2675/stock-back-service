@@ -15,7 +15,7 @@ INSERT INTO stock_simulation_clock(
 VALUES (
            'DEFAULT',
            '2026-07-03',
-           7200,
+           43200,
            0,
            false,
            null,

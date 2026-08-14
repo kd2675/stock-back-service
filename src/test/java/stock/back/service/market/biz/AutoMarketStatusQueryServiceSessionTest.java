@@ -29,8 +29,6 @@ class AutoMarketStatusQueryServiceSessionTest {
                 5L,
                 6L,
                 List.of(),
-                List.of(),
-                List.of(),
                 List.of()
         );
         when(summaryStatusQuery.getSummaryStatus(false, false)).thenReturn(runningSummary);
@@ -51,10 +49,7 @@ class AutoMarketStatusQueryServiceSessionTest {
                 false,
                 false,
                 false,
-                false,
-                false,
-                false,
-                null
+                false
         );
 
         assertThat(response.enabled()).isFalse();

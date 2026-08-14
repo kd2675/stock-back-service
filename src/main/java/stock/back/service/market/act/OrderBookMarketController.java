@@ -107,21 +107,15 @@ public class OrderBookMarketController {
     @GetMapping("/auto-market")
     public ResponseDataDTO<AutoMarketStatusResponse> getAutoMarketStatus(
             @RequestParam(defaultValue = "true") boolean includeConfigs,
-            @RequestParam(defaultValue = "true") boolean includeParticipants,
-            @RequestParam(defaultValue = "true") boolean includeParticipantSymbolConfigs,
             @RequestParam(defaultValue = "true") boolean includeParticipantProfileConfigs,
             @RequestParam(defaultValue = "true") boolean includeRuntimeMetrics,
-            @RequestParam(defaultValue = "true") boolean includeSalaryEligibility,
-            @RequestParam(required = false) String participantSymbolConfigUserKey
+            @RequestParam(defaultValue = "true") boolean includeSalaryEligibility
     ) {
         return ResponseDataDTO.of(autoMarketStatusQueryService.getAutoMarketStatus(
                 includeConfigs,
-                includeParticipants,
-                includeParticipantSymbolConfigs,
                 includeParticipantProfileConfigs,
                 includeRuntimeMetrics,
-                includeSalaryEligibility,
-                participantSymbolConfigUserKey
+                includeSalaryEligibility
         ));
     }
 }

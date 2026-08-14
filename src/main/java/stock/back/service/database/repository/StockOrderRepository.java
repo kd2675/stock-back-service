@@ -13,6 +13,7 @@ import stock.back.service.database.entity.OrderType;
 import stock.back.service.database.entity.StockOrder;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -80,6 +81,7 @@ public interface StockOrderRepository extends JpaRepository<StockOrder, Long> {
               and o.status in :statuses
               and o.limitPrice is not null
               and o.quantity > o.filledQuantity
+              and (o.expiresAt is null or o.expiresAt > :simulationNow)
             group by o.limitPrice
             order by o.limitPrice desc
             """)
@@ -89,6 +91,7 @@ public interface StockOrderRepository extends JpaRepository<StockOrder, Long> {
             @Param("side") OrderSide side,
             @Param("orderType") OrderType orderType,
             @Param("statuses") List<OrderStatus> statuses,
+            @Param("simulationNow") LocalDateTime simulationNow,
             Pageable pageable
     );
 
@@ -104,6 +107,7 @@ public interface StockOrderRepository extends JpaRepository<StockOrder, Long> {
               and o.status in :statuses
               and o.limitPrice is not null
               and o.quantity > o.filledQuantity
+              and (o.expiresAt is null or o.expiresAt > :simulationNow)
             group by o.limitPrice
             order by o.limitPrice asc
             """)
@@ -113,6 +117,7 @@ public interface StockOrderRepository extends JpaRepository<StockOrder, Long> {
             @Param("side") OrderSide side,
             @Param("orderType") OrderType orderType,
             @Param("statuses") List<OrderStatus> statuses,
+            @Param("simulationNow") LocalDateTime simulationNow,
             Pageable pageable
     );
 

@@ -79,6 +79,9 @@ public class StockOrder {
     @Column(name = "funding_budget_type", length = 20)
     private String fundingBudgetType;
 
+    @Column(name = "expires_at")
+    private LocalDateTime expiresAt;
+
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 

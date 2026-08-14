@@ -123,7 +123,7 @@ CREATE TABLE IF NOT EXISTS stock_account (
   KEY idx_stock_account_status_id (status, id),
   KEY idx_stock_account_status_participant_id (status, participant_category, id),
   CONSTRAINT chk_stock_account_cash_non_negative CHECK (cash_balance >= 0),
-  CONSTRAINT chk_stock_account_status_valid CHECK (CASE `status` WHEN 'ACTIVE' THEN 1 WHEN 'DETACHED' THEN 1 WHEN 'CLOSED' THEN 1 ELSE 0 END = 1),
+  CONSTRAINT chk_stock_account_status_valid CHECK (CASE `status` WHEN 'PREPARING' THEN 1 WHEN 'ACTIVE' THEN 1 WHEN 'DETACHED' THEN 1 WHEN 'CLOSED' THEN 1 ELSE 0 END = 1),
   CONSTRAINT chk_stock_account_participant_category CHECK (
     CASE `participant_category`
       WHEN 'MANUAL_PARTICIPANT' THEN 1
@@ -295,6 +295,7 @@ CREATE TABLE IF NOT EXISTS stock_market_population_expansion (
   target_auto_participant_count INT NOT NULL,
   source_institution_portfolio_count INT NOT NULL,
   target_institution_portfolio_count INT NOT NULL,
+  target_auto_participant_aum DECIMAL(24,2) NULL,
   auto_cash_amount DECIMAL(24,2) NOT NULL,
   auto_holding_quantity BIGINT NOT NULL,
   auto_holding_cost_amount DECIMAL(24,2) NOT NULL,
@@ -303,10 +304,13 @@ CREATE TABLE IF NOT EXISTS stock_market_population_expansion (
   institution_holding_cost_amount DECIMAL(24,2) NOT NULL,
   effective_business_date DATE NOT NULL,
   status VARCHAR(20) NOT NULL,
+  source_work_count INT NOT NULL DEFAULT 0,
+  completed_source_work_count INT NOT NULL DEFAULT 0,
+  failure_message VARCHAR(1000) NULL,
   change_reason VARCHAR(500) NOT NULL,
   created_by VARCHAR(64) NOT NULL,
   created_at DATETIME NOT NULL,
-  completed_at DATETIME NOT NULL,
+  completed_at DATETIME NULL,
   PRIMARY KEY (expansion_id),
   UNIQUE KEY uk_stock_market_population_expansion_target (
     contract_version,
@@ -315,6 +319,86 @@ CREATE TABLE IF NOT EXISTS stock_market_population_expansion (
   ),
   KEY idx_stock_market_population_expansion_date (
     effective_business_date, expansion_id
+  ),
+  CONSTRAINT chk_stock_market_population_expansion_status CHECK (
+    status IN ('PREPARING', 'APPLYING', 'COMPLETED', 'FAILED')
+  ),
+  CONSTRAINT chk_stock_market_population_expansion_progress CHECK (
+    source_work_count >= 0
+    AND completed_source_work_count >= 0
+    AND completed_source_work_count <= source_work_count
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_market_population_expansion_work (
+  expansion_id BIGINT NOT NULL,
+  source_account_id BIGINT NOT NULL,
+  source_user_key VARCHAR(100) NOT NULL,
+  profile_type VARCHAR(50) NOT NULL,
+  target_group_size INT NOT NULL,
+  generated_child_count INT NOT NULL DEFAULT 0,
+  source_cash_amount DECIMAL(24,2) NOT NULL,
+  source_recurring_cash_amount DECIMAL(24,2) NULL,
+  recurring_cash_interval_value DECIMAL(18,4) NULL,
+  recurring_cash_interval_unit VARCHAR(20) NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'PREPARING',
+  failure_message VARCHAR(1000) NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (expansion_id, source_account_id),
+  KEY idx_stock_population_work_due (
+    expansion_id, status, generated_child_count, source_account_id
+  ),
+  CONSTRAINT chk_stock_population_work_group CHECK (
+    target_group_size > 0
+    AND generated_child_count >= 0
+    AND generated_child_count < target_group_size
+  ),
+  CONSTRAINT chk_stock_population_work_status CHECK (
+    status IN ('PREPARING', 'APPLYING', 'COMPLETED', 'FAILED')
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_market_population_expansion_account (
+  expansion_id BIGINT NOT NULL,
+  source_account_id BIGINT NOT NULL,
+  child_ordinal INT NOT NULL,
+  account_id BIGINT NOT NULL,
+  user_key VARCHAR(100) NOT NULL,
+  profile_type VARCHAR(50) NOT NULL,
+  allocated_cash_amount DECIMAL(24,2) NOT NULL,
+  allocated_recurring_cash_amount DECIMAL(24,2) NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (expansion_id, source_account_id, child_ordinal),
+  UNIQUE KEY uk_stock_population_account_target (account_id),
+  UNIQUE KEY uk_stock_population_account_user_key (user_key),
+  KEY idx_stock_population_account_expansion (
+    expansion_id, account_id
+  ),
+  CONSTRAINT chk_stock_population_account_ordinal CHECK (
+    child_ordinal > 0
+  ),
+  CONSTRAINT chk_stock_population_account_amount CHECK (
+    allocated_cash_amount >= 0
+    AND (
+      allocated_recurring_cash_amount IS NULL
+      OR allocated_recurring_cash_amount >= 0
+    )
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_market_population_expansion_holding (
+  expansion_id BIGINT NOT NULL,
+  source_account_id BIGINT NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  quantity BIGINT NOT NULL,
+  reserved_quantity BIGINT NOT NULL,
+  average_price DECIMAL(19,2) NOT NULL,
+  PRIMARY KEY (expansion_id, source_account_id, symbol),
+  CONSTRAINT chk_stock_population_holding_quantity CHECK (
+    quantity >= 0 AND reserved_quantity = 0
+  ),
+  CONSTRAINT chk_stock_population_holding_price CHECK (
+    average_price >= 0
   )
 );
 
@@ -1769,6 +1853,88 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_profile_config (
   )
 );
 
+CREATE TABLE IF NOT EXISTS stock_auto_profile_cohort (
+  profile_type VARCHAR(40) NOT NULL,
+  represented_population_count BIGINT NOT NULL,
+  execution_account_count INT NOT NULL,
+  target_aum DECIMAL(24,2) NOT NULL,
+  target_partition_count INT NOT NULL,
+  attention_scale DECIMAL(12,6) NOT NULL DEFAULT 1.000000,
+  policy_version BIGINT NOT NULL DEFAULT 1,
+  enabled BIT NOT NULL DEFAULT true,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (profile_type),
+  CONSTRAINT chk_stock_auto_profile_cohort_population CHECK (
+    represented_population_count >= 0
+    AND execution_account_count > 0
+    AND represented_population_count >= execution_account_count
+    AND target_partition_count > 0
+  ),
+  CONSTRAINT chk_stock_auto_profile_cohort_capital CHECK (target_aum >= 0),
+  CONSTRAINT chk_stock_auto_profile_cohort_attention CHECK (
+    attention_scale > 0 AND attention_scale <= 1000
+  ),
+  CONSTRAINT chk_stock_auto_profile_cohort_version CHECK (policy_version > 0)
+);
+
+CREATE TABLE IF NOT EXISTS stock_auto_profile_runtime_state (
+  profile_type VARCHAR(40) NOT NULL,
+  last_evaluated_at DATETIME NULL,
+  last_order_at DATETIME NULL,
+  next_forced_wakeup_at DATETIME NOT NULL,
+  wakeup_cursor_user_key VARCHAR(64) NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (profile_type)
+);
+
+CREATE TABLE IF NOT EXISTS stock_auto_profile_population_contract (
+  contract_version BIGINT NOT NULL,
+  represented_population_count BIGINT NOT NULL,
+  execution_account_count INT NOT NULL,
+  target_scaled_household_equity_aum DECIMAL(24,2) NOT NULL,
+  manual_participant_aum_snapshot DECIMAL(24,2) NOT NULL,
+  target_auto_participant_aum DECIMAL(24,2) NOT NULL,
+  model_contract VARCHAR(40) NOT NULL,
+  effective_business_date DATE NOT NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (contract_version),
+  CONSTRAINT chk_stock_auto_profile_population_counts CHECK (
+    represented_population_count > 0
+    AND execution_account_count > 0
+    AND represented_population_count >= execution_account_count
+  ),
+  CONSTRAINT chk_stock_auto_profile_population_capital CHECK (
+    target_scaled_household_equity_aum > 0
+    AND manual_participant_aum_snapshot >= 0
+    AND target_auto_participant_aum > 0
+    AND target_auto_participant_aum
+        = target_scaled_household_equity_aum - manual_participant_aum_snapshot
+  ),
+  CONSTRAINT chk_stock_auto_profile_population_model CHECK (
+    model_contract IN (
+      'PROFILE_COHORT_EXECUTION_SHARDS',
+      'ACTUAL_ACCOUNT_PROFILE_PARTITIONS'
+    )
+  )
+);
+
+CREATE TABLE IF NOT EXISTS stock_auto_profile_symbol_config (
+  profile_type VARCHAR(40) NOT NULL,
+  symbol VARCHAR(20) NOT NULL,
+  enabled BIT NOT NULL,
+  intensity INT NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (profile_type, symbol),
+  KEY idx_stock_auto_profile_symbol_enabled (
+    enabled, symbol, profile_type
+  ),
+  CONSTRAINT chk_stock_auto_profile_symbol_intensity CHECK (
+    intensity between 1 and 10
+  )
+);
+
 CREATE TABLE IF NOT EXISTS stock_auto_participant_event_profile_config (
   profile_type VARCHAR(40) NOT NULL,
   shareholder_subscription_rate DECIMAL(8,4) NOT NULL DEFAULT 0.4500,
@@ -1912,6 +2078,21 @@ CREATE TABLE IF NOT EXISTS stock_auto_market_config (
   CONSTRAINT chk_stock_auto_market_max_order_quantity CHECK (max_order_quantity > 0),
   CONSTRAINT chk_stock_auto_market_order_ttl_seconds CHECK (order_ttl_seconds > 0)
 );
+
+INSERT INTO stock_auto_profile_symbol_config(
+  profile_type, symbol, enabled, intensity, updated_at
+)
+SELECT DISTINCT participant.profile_type,
+       market.symbol,
+       true,
+       5,
+       CURRENT_TIMESTAMP
+  FROM stock_auto_participant participant
+ CROSS JOIN stock_auto_market_config market
+ WHERE participant.withdrawn_at IS NULL
+   AND market.enabled = true
+ON DUPLICATE KEY UPDATE
+  profile_type = VALUES(profile_type);
 
 CREATE TABLE IF NOT EXISTS stock_institution_portfolio (
   id BIGINT NOT NULL AUTO_INCREMENT,
@@ -3149,6 +3330,7 @@ CREATE TABLE IF NOT EXISTS stock_scaled_market_rebase_capital_cohort_plan (
   CONSTRAINT chk_stock_scaled_rebase_capital_basis CHECK (
     capital_basis IN (
       'PRESERVE_BASELINE_AUM_RATE',
+      'PRESERVE_BASELINE_AUM',
       'CONTRACT_TARGET_AUM',
       'PRESERVE_SOURCE_CASH'
     )
@@ -3177,6 +3359,10 @@ CREATE TABLE IF NOT EXISTS stock_scaled_market_rebase_capital_cohort_plan (
       capital_basis = 'PRESERVE_SOURCE_CASH'
       AND target_aum_rate IS NULL
       AND target_cash = source_cash
+    )
+    OR (
+      capital_basis = 'PRESERVE_BASELINE_AUM'
+      AND target_aum_rate IS NULL
     )
     OR (
       capital_basis IN (
@@ -4146,6 +4332,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v5_order_schedule (
   account_id BIGINT NOT NULL,
   user_key VARCHAR(64) NOT NULL,
   profile_type VARCHAR(40) NOT NULL,
+  partition_id INT NOT NULL DEFAULT 0,
   behavior_model_version VARCHAR(20) NOT NULL DEFAULT 'V5',
   simulation_trade_date DATE NOT NULL,
   next_attention_at DATETIME NULL,
@@ -4161,7 +4348,9 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v5_order_schedule (
   PRIMARY KEY (account_id),
   UNIQUE KEY uk_stock_auto_order_schedule_user (user_key),
   KEY idx_stock_auto_order_schedule_due (next_run_at, lease_until, priority, account_id),
-  KEY idx_stock_auto_order_schedule_profile_due (profile_type, next_run_at, account_id),
+  KEY idx_stock_auto_order_schedule_profile_partition_due (
+    profile_type, partition_id, next_run_at, lease_until, priority, account_id
+  ),
   KEY idx_stock_auto_order_schedule_trade_date (simulation_trade_date, next_run_at, account_id),
   CONSTRAINT chk_stock_auto_order_schedule_model CHECK (behavior_model_version = 'V5'),
   CONSTRAINT chk_stock_auto_order_schedule_next_run CHECK (
@@ -4184,6 +4373,7 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v5_order_schedule (
     )
   ),
   CONSTRAINT chk_stock_auto_order_schedule_priority CHECK (priority between 1 and 100)
+  ,CONSTRAINT chk_stock_auto_order_schedule_partition CHECK (partition_id >= 0)
 );
 
 CREATE TABLE IF NOT EXISTS stock_auto_participant_execution_retry (

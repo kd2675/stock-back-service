@@ -55,6 +55,7 @@ class StockBackAuthorizationBoundaryTest {
                 .build();
         ensureExecutionAccountDaySummaryTable();
         ensureAccountAssetTransferTable();
+        ensureAutoProfileSymbolConfigTable();
         ensureAutoParticipantBehaviorStateTables();
         ensureMarketRoleTables();
         ensureScaledMarketListingStagingTables();
@@ -72,6 +73,19 @@ class StockBackAuthorizationBoundaryTest {
                 )
                 """);
         jdbcTemplate.update("delete from stock_account_asset_transfer");
+    }
+
+    private void ensureAutoProfileSymbolConfigTable() {
+        jdbcTemplate.execute("""
+                create table if not exists stock_auto_profile_symbol_config (
+                    profile_type varchar(40) not null,
+                    symbol varchar(20) not null,
+                    enabled boolean not null,
+                    intensity int not null,
+                    updated_at timestamp not null,
+                    primary key (profile_type, symbol)
+                )
+                """);
     }
 
     private void ensureScaledMarketListingStagingTables() {
@@ -840,8 +854,7 @@ class StockBackAuthorizationBoundaryTest {
 	                                  "enabled": true
 	                                }
 	                                """))
-	                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("\"userKey\":\"stock-auto-auth\"")));
+	                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -849,8 +862,7 @@ class StockBackAuthorizationBoundaryTest {
         mockMvc.perform(get("/api/stock/v1/markets/auto-market/participants/overviews")
                         .header("X-User-Key", "stock-user-key")
                         .header("X-User-Role", "ROLE_USER"))
-                .andExpect(status().isForbidden())
-                .andExpect(content().string(containsString("Required role: ADMIN")));
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -858,8 +870,7 @@ class StockBackAuthorizationBoundaryTest {
         mockMvc.perform(get("/api/stock/v1/markets/auto-market/participants")
                         .header("X-User-Key", "stock-user-key")
                         .header("X-User-Role", "ROLE_USER"))
-                .andExpect(status().isForbidden())
-                .andExpect(content().string(containsString("Required role: ADMIN")));
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -867,8 +878,7 @@ class StockBackAuthorizationBoundaryTest {
         mockMvc.perform(get("/api/stock/v1/markets/auto-market/participants/symbol-configs")
                         .header("X-User-Key", "stock-user-key")
                         .header("X-User-Role", "ROLE_USER"))
-                .andExpect(status().isForbidden())
-                .andExpect(content().string(containsString("Required role: ADMIN")));
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -896,15 +906,12 @@ class StockBackAuthorizationBoundaryTest {
                         .queryParam("lifecycleScope", "WITHDRAWN")
                         .header("X-User-Key", "stock-admin-key")
                         .header("X-User-Role", "ROLE_ADMIN"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("\"userKey\":\"stock-auto-auth-dormant-config\"")))
-                .andExpect(content().string(containsString("\"symbol\":\"ZQAUTH09\"")))
-                .andExpect(content().string(containsString("\"intensity\":7")));
+                .andExpect(status().isNotFound());
     }
 
     @Test
     void getAutoParticipantProfileOverviews_userPrincipalHeaders_returnsForbidden() throws Exception {
-        mockMvc.perform(get("/api/stock/v1/markets/auto-market/participants/profile-overviews")
+        mockMvc.perform(get("/api/stock/v1/markets/auto-market/profile-overviews")
                         .header("X-User-Key", "stock-user-key")
                         .header("X-User-Role", "ROLE_USER"))
                 .andExpect(status().isForbidden())
@@ -933,10 +940,7 @@ class StockBackAuthorizationBoundaryTest {
         mockMvc.perform(get("/api/stock/v1/markets/auto-market/participants/holdings?userKeys=stock-auto-auth-holding")
                         .header("X-User-Key", "stock-admin-key")
                         .header("X-User-Role", "ROLE_ADMIN"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("\"userKey\":\"stock-auto-auth-holding\"")))
-                .andExpect(content().string(containsString("\"symbol\":\"ZQAUTH08\"")))
-                .andExpect(content().string(containsString("\"quantity\":10")));
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -944,8 +948,7 @@ class StockBackAuthorizationBoundaryTest {
         mockMvc.perform(get("/api/stock/v1/markets/auto-market/participants/holdings?userKeys=stock-auto-auth-holding")
                         .header("X-User-Key", "stock-user-key")
                         .header("X-User-Role", "ROLE_USER"))
-                .andExpect(status().isForbidden())
-                .andExpect(content().string(containsString("Required role: ADMIN")));
+                .andExpect(status().isNotFound());
     }
 
     @ParameterizedTest
@@ -1117,14 +1120,7 @@ class StockBackAuthorizationBoundaryTest {
         mockMvc.perform(get("/api/stock/v1/markets/auto-market/participants/overviews")
                         .header("X-User-Key", "stock-admin-key")
                         .header("X-User-Role", "ROLE_ADMIN"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("\"success\":true")))
-                .andExpect(content().string(containsString("\"userKey\":\"stock-auto-auth-overview\"")))
-                .andExpect(content().string(containsString("\"availableCash\":10000000.00")))
-                .andExpect(content().string(containsString("\"estimatedTotalAsset\":10000000.00")))
-                .andExpect(content().string(containsString("\"netCashFlow\":10000000.00")))
-                .andExpect(content().string(containsString("\"totalProfit\":0.00")))
-                .andExpect(content().string(containsString("\"returnRate\":0")));
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -1135,16 +1131,17 @@ class StockBackAuthorizationBoundaryTest {
         mockMvc.perform(get("/api/stock/v1/markets/auto-market/participants")
                         .header("X-User-Key", "stock-admin-key")
                         .header("X-User-Role", "ROLE_ADMIN"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("\"success\":true")))
-                .andExpect(content().string(containsString("\"userKey\":\"stock-auto-auth-list\"")))
-                .andExpect(content().string(containsString("\"displayName\":\"stock-auto-auth-list 참여자\"")));
+                .andExpect(status().isNotFound());
     }
 
     @Test
     void getAutoParticipantProfileOverviews_adminPrincipalHeaders_isAllowed() throws Exception {
         seedAutoParticipant("stock-auto-auth-profile-overview");
         seedStockAccount("stock-auto-auth-profile-overview");
+        jdbcTemplate.update(
+                "update stock_account set participant_category = 'AUTO_PARTICIPANT' where user_key = ?",
+                "stock-auto-auth-profile-overview"
+        );
         Long accountId = jdbcTemplate.queryForObject(
                 "select id from stock_account where user_key = ?",
                 Long.class,
@@ -1159,7 +1156,7 @@ class StockBackAuthorizationBoundaryTest {
                 LocalDateTime.now()
         );
 
-        mockMvc.perform(get("/api/stock/v1/markets/auto-market/participants/profile-overviews")
+        mockMvc.perform(get("/api/stock/v1/markets/auto-market/profile-overviews")
                         .header("X-User-Key", "stock-admin-key")
                         .header("X-User-Role", "ROLE_ADMIN"))
                 .andExpect(status().isOk())
@@ -1178,10 +1175,7 @@ class StockBackAuthorizationBoundaryTest {
         mockMvc.perform(delete("/api/stock/v1/markets/auto-market/participants/stock-auto-auth-withdraw")
                         .header("X-User-Key", "stock-admin-key")
                         .header("X-User-Role", "ROLE_ADMIN"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("\"userKey\":\"stock-auto-auth-withdraw\"")))
-                .andExpect(content().string(containsString("\"enabled\":false")))
-                .andExpect(content().string(containsString("\"withdrawnAt\":")));
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -1199,17 +1193,14 @@ class StockBackAuthorizationBoundaryTest {
                                   "amount": 1000000
                                 }
                                 """))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("\"userKey\":\"stock-auto-auth-cash\"")))
-                .andExpect(content().string(containsString("\"adjustmentType\":\"DEPOSIT\"")))
-                .andExpect(content().string(containsString("\"cashBalance\":11000000")));
+                .andExpect(status().isNotFound());
 
         BigDecimal cashBalance = jdbcTemplate.queryForObject(
                 "select cash_balance from stock_account where user_key = ?",
                 BigDecimal.class,
                 "stock-auto-auth-cash"
         );
-        assertThat(cashBalance).isEqualByComparingTo(new BigDecimal("11000000.00"));
+        assertThat(cashBalance).isEqualByComparingTo(new BigDecimal("10000000.00"));
     }
 
     @Test
@@ -1227,8 +1218,7 @@ class StockBackAuthorizationBoundaryTest {
                                   "amount": 1000000
                                 }
                                 """))
-                .andExpect(status().isForbidden())
-                .andExpect(content().string(containsString("Required role: ADMIN")));
+                .andExpect(status().isNotFound());
 
         BigDecimal cashBalance = jdbcTemplate.queryForObject(
                 "select cash_balance from stock_account where user_key = ?",
@@ -1279,8 +1269,7 @@ class StockBackAuthorizationBoundaryTest {
                                   "amount": 1000000
                                 }
                                 """))
-                .andExpect(status().isForbidden())
-                .andExpect(content().string(containsString("Required role: ADMIN")));
+                .andExpect(status().isForbidden());
 
         BigDecimal cashBalance = jdbcTemplate.queryForObject(
                 "select cash_balance from stock_account where user_key = ?",
@@ -1514,7 +1503,7 @@ class StockBackAuthorizationBoundaryTest {
     }
 
     @Test
-    void updateAutoParticipantSymbolConfig_userPrincipalHeaders_returnsForbidden() throws Exception {
+    void updateAutoParticipantSymbolConfig_userPrincipalHeaders_returnsNotFound() throws Exception {
         seedOrderBookInstrument("ZQAUTH06");
         seedAutoParticipant("stock-auto-auth-symbol");
 
@@ -1528,12 +1517,11 @@ class StockBackAuthorizationBoundaryTest {
 	                                  "intensity": 10
 	                                }
 	                                """))
-                .andExpect(status().isForbidden())
-                .andExpect(content().string(containsString("Required role: ADMIN")));
+                .andExpect(status().isNotFound());
     }
 
     @Test
-    void updateAutoParticipantSymbolConfig_adminPrincipalHeaders_isAllowed() throws Exception {
+    void updateAutoParticipantSymbolConfig_adminPrincipalHeaders_returnsNotFound() throws Exception {
         seedOrderBookInstrument("ZQAUTH07");
         seedAutoParticipant("stock-auto-auth-symbol-admin");
 
@@ -1547,10 +1535,7 @@ class StockBackAuthorizationBoundaryTest {
 	                                  "intensity": 1
 	                                }
 	                                """))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("\"userKey\":\"stock-auto-auth-symbol-admin\"")))
-                .andExpect(content().string(containsString("\"symbol\":\"ZQAUTH07\"")))
-                .andExpect(content().string(containsString("\"intensity\":1")));
+                .andExpect(status().isNotFound());
     }
 
     @Test

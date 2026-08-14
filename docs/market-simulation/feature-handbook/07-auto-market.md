@@ -11,7 +11,7 @@
 - job orchestration: `StockBatchJobService.runAutoMarket`
 - config table: `stock_auto_market_config`
 - participant table: `stock_auto_participant`
-- participant-symbol strategy table: `stock_auto_participant_symbol_config`
+- profile-symbol strategy table: `stock_auto_profile_symbol_config`
 
 ## 코드 흐름
 
@@ -19,7 +19,7 @@
 2. 06시 주 압력은 항상 갱신하고, 일일 적용 횟수 가중치로 선택된 09·12·15시 슬롯만 추가 갱신한다. 선택되지 않은 슬롯은 직전 값을 이어받으며, 30분 보조 압력과 70:30으로 합성한다.
 3. 자동 참여자 계좌가 없으면 생성한다.
 4. 오래된 자동 주문은 TTL 기준으로 취소하고 예약금/예약수량을 반환한다.
-5. 참여자별-종목별 주문 활동 강도와 최신 보고서 점수를 각각 읽는다. 명시 설정이 없으면 활동 강도 5를 쓰며 보고서 점수로 활동 강도를 바꾸지 않는다.
+5. 프로필별-종목별 주문 활동 강도와 최신 보고서 점수를 각각 읽는다. 명시 설정이 없으면 활동 강도 5를 쓰며 보고서 점수로 활동 강도를 바꾸지 않는다.
 6. 참여자 `profile_type`에 맞는 `*Behavior` 클래스가 압력·주문장·계좌 상태를 반영해 주문 수, 매수/매도 방향, 수량 상한, TTL을 정한다.
 7. `AutoMarketService`가 시장·보고서 방향 압력에 프로필별 가격 압력 민감도를 적용해 가격을 만들고 현금/보유 제약을 확인한다.
 8. 실제 `stock_order`에 `ORDER_BOOK`, `LIMIT` 주문을 만들고 ready-symbol 큐에 종목을 등록한다.
@@ -44,8 +44,8 @@
 
 ## 변경 순서
 
-1. 자동장 설정 컬럼이 종목별 압력 분포 편향인지, 참여자별-종목별 주문 활동 정책인지 먼저 구분한다.
-2. 참여자별 전략이면 `stock_auto_participant_symbol_config`와 `AutoMarketService.findEnabledParticipantStrategies` SQL을 수정한다.
+1. 자동장 설정 컬럼이 종목별 압력 분포 편향인지, 프로필별-종목별 주문 활동 정책인지 먼저 구분한다.
+2. 프로필별 전략이면 `stock_auto_profile_symbol_config`와 `AutoMarketReader.findDueParticipantSymbolStrategies` SQL을 함께 수정한다.
 3. 주문 생성 정책은 해당 `*Behavior`, `placeAutoOrders`, `createAutoPrice` 순서로 본다.
 4. 예약금/예약수량 불변식이 바뀌면 주문 취소 TTL 로직도 같이 수정한다.
 5. 관리자 화면에 설정을 노출할 경우 back API와 front type을 추가한다.

@@ -314,6 +314,7 @@ CREATE TABLE IF NOT EXISTS stock_scaled_market_rebase_capital_cohort_plan (
   CONSTRAINT chk_stock_scaled_rebase_capital_basis CHECK (
     capital_basis IN (
       'PRESERVE_BASELINE_AUM_RATE',
+      'PRESERVE_BASELINE_AUM',
       'CONTRACT_TARGET_AUM',
       'PRESERVE_SOURCE_CASH'
     )
@@ -342,6 +343,10 @@ CREATE TABLE IF NOT EXISTS stock_scaled_market_rebase_capital_cohort_plan (
       capital_basis = 'PRESERVE_SOURCE_CASH'
       AND target_aum_rate IS NULL
       AND target_cash = source_cash
+    )
+    OR (
+      capital_basis = 'PRESERVE_BASELINE_AUM'
+      AND target_aum_rate IS NULL
     )
     OR (
       capital_basis IN (
@@ -433,6 +438,68 @@ ALTER TABLE stock_account_cash_flow
       WHEN 'SCALED_MARKET_REBASE' THEN 1
       ELSE 0
     END = 1
+  );
+
+SET @stock_scaled_rebase_capital_basis_exists = (
+  SELECT COUNT(*)
+    FROM information_schema.check_constraints
+   WHERE constraint_schema = DATABASE()
+     AND constraint_name = 'chk_stock_scaled_rebase_capital_basis'
+);
+SET @stock_scaled_rebase_capital_basis_drop = IF(
+  @stock_scaled_rebase_capital_basis_exists > 0,
+  'ALTER TABLE stock_scaled_market_rebase_capital_cohort_plan
+     DROP CHECK chk_stock_scaled_rebase_capital_basis',
+  'SELECT 1'
+);
+PREPARE stock_stmt FROM @stock_scaled_rebase_capital_basis_drop;
+EXECUTE stock_stmt;
+DEALLOCATE PREPARE stock_stmt;
+
+ALTER TABLE stock_scaled_market_rebase_capital_cohort_plan
+  ADD CONSTRAINT chk_stock_scaled_rebase_capital_basis CHECK (
+    capital_basis IN (
+      'PRESERVE_BASELINE_AUM_RATE',
+      'PRESERVE_BASELINE_AUM',
+      'CONTRACT_TARGET_AUM',
+      'PRESERVE_SOURCE_CASH'
+    )
+  );
+
+SET @stock_scaled_rebase_capital_rate_exists = (
+  SELECT COUNT(*)
+    FROM information_schema.check_constraints
+   WHERE constraint_schema = DATABASE()
+     AND constraint_name = 'chk_stock_scaled_rebase_capital_rate'
+);
+SET @stock_scaled_rebase_capital_rate_drop = IF(
+  @stock_scaled_rebase_capital_rate_exists > 0,
+  'ALTER TABLE stock_scaled_market_rebase_capital_cohort_plan
+     DROP CHECK chk_stock_scaled_rebase_capital_rate',
+  'SELECT 1'
+);
+PREPARE stock_stmt FROM @stock_scaled_rebase_capital_rate_drop;
+EXECUTE stock_stmt;
+DEALLOCATE PREPARE stock_stmt;
+
+ALTER TABLE stock_scaled_market_rebase_capital_cohort_plan
+  ADD CONSTRAINT chk_stock_scaled_rebase_capital_rate CHECK (
+    (
+      capital_basis = 'PRESERVE_SOURCE_CASH'
+      AND target_aum_rate IS NULL
+      AND target_cash = source_cash
+    )
+    OR (
+      capital_basis = 'PRESERVE_BASELINE_AUM'
+      AND target_aum_rate IS NULL
+    )
+    OR (
+      capital_basis IN (
+        'PRESERVE_BASELINE_AUM_RATE', 'CONTRACT_TARGET_AUM'
+      )
+      AND target_aum_rate IS NOT NULL
+      AND target_aum_rate >= 0
+    )
   );
 
 SELECT

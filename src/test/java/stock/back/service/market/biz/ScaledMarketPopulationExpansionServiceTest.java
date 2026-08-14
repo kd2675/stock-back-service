@@ -1,6 +1,7 @@
 package stock.back.service.market.biz;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -12,6 +13,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.UUID;
 
 import javax.sql.DataSource;
@@ -28,12 +30,24 @@ import web.common.core.simulation.SimulationClockSnapshot;
 
 class ScaledMarketPopulationExpansionServiceTest {
 
+    private static final List<String> PROFILE_TYPES = List.of(
+            "NEWS_REACTIVE", "MOMENTUM_FOLLOWER", "CONTRARIAN", "LOSS_AVERSE",
+            "OVERCONFIDENT", "HERD_FOLLOWER", "PASSIVE_LIMIT_TRADER", "NOISE_TRADER",
+            "VALUE_ANCHOR", "SCALPER", "DAY_TRADER", "SWING_TRADER",
+            "LONG_TERM_HOLDER", "PAYDAY_ACCUMULATOR", "DIVIDEND_REINVESTOR",
+            "LIMIT_DOWN_TRAPPED", "AVERAGE_DOWN_BUYER", "STOP_LOSS_TRADER",
+            "FOMO_BUYER", "PANIC_SELLER", "DIP_BUYER", "PROFIT_LOCKER",
+            "LIQUIDITY_AVOIDANT", "CASH_DEFENSIVE", "WHALE",
+            "SMALL_DIVERSIFIER", "OBSERVER"
+    );
+
     private static final LocalDate ACTIVE_DATE = LocalDate.of(2028, 1, 10);
     private static final LocalDate EFFECTIVE_DATE = ACTIVE_DATE.plusDays(1);
     private static final LocalDateTime NOW = ACTIVE_DATE.atTime(18, 30);
 
     private JdbcTemplate jdbcTemplate;
     private ScaledMarketPopulationExpansionService service;
+    private SimulationClockService clockService;
 
     @BeforeEach
     void setUp() {
@@ -51,7 +65,7 @@ class ScaledMarketPopulationExpansionServiceTest {
         ).execute(dataSource);
         jdbcTemplate = new JdbcTemplate(dataSource);
 
-        SimulationClockService clockService = mock(SimulationClockService.class);
+        clockService = mock(SimulationClockService.class);
         SimulationMarketSessionService sessionService =
                 mock(SimulationMarketSessionService.class);
         MarketLedgerFreezeGuard freezeGuard = mock(MarketLedgerFreezeGuard.class);
@@ -62,7 +76,7 @@ class ScaledMarketPopulationExpansionServiceTest {
                         ACTIVE_DATE.atStartOfDay(),
                         NOW,
                         ACTIVE_DATE.atStartOfDay(),
-                        7_200,
+                        43_200,
                         false,
                         true,
                         0L,
@@ -88,95 +102,278 @@ class ScaledMarketPopulationExpansionServiceTest {
     }
 
     @Test
-    void expand_preservesRoleAssetsAndSplitsCapacityWithoutDuplication() {
-        var first = service.expand(
+    void expand_autoOnlyToFifteenHundred_createsExecutionShardsWithoutAssetInflation() {
+        seedEveryExecutionProfile();
+        var result = service.expand(
                 new ScaledMarketPopulationExpansionRequest(
-                        5,
-                        3,
-                        "split existing role assets"
-                ),
-                "admin-user"
-        );
-        var repeated = service.expand(
-                new ScaledMarketPopulationExpansionRequest(
-                        5,
-                        3,
-                        "idempotent retry"
+                        1_500,
+                        1,
+                        "bounded execution shards for the represented retail population"
                 ),
                 "admin-user"
         );
 
-        assertThat(first.expansionId()).isEqualTo(repeated.expansionId());
-        assertThat(first.targetAutoParticipantCount()).isEqualTo(5);
-        assertThat(first.targetInstitutionPortfolioCount()).isEqualTo(3);
-        assertThat(count("stock_auto_participant")).isEqualTo(5);
-        assertThat(count("stock_institution_portfolio")).isEqualTo(3);
-        assertThat(count("stock_institution_symbol_mandate")).isEqualTo(3);
-        assertThat(count("stock_market_population_expansion")).isEqualTo(1);
-
+        assertThat(result.targetAutoParticipantCount()).isEqualTo(1_500);
+        assertThat(count("stock_auto_participant")).isEqualTo(1_500);
+        assertThat(jdbcTemplate.queryForObject(
+                """
+                select count(distinct behavior_seed)
+                  from stock_auto_participant
+                 where enabled = true and withdrawn_at is null
+                """,
+                Integer.class
+        )).isEqualTo(1_500);
+        assertThat(jdbcTemplate.queryForMap("""
+                select represented_population_count as represented_count,
+                       execution_account_count as execution_count,
+                       target_auto_participant_aum as target_aum,
+                       model_contract
+                  from stock_auto_profile_population_contract
+                 where contract_version = 1
+                """))
+                .containsEntry("represented_count", 150_000L)
+                .containsEntry("execution_count", 1_500)
+                .containsEntry("target_aum", new BigDecimal("2400.03"))
+                .containsEntry("model_contract", "PROFILE_COHORT_EXECUTION_SHARDS");
+        assertThat(jdbcTemplate.queryForObject("""
+                select sum(represented_population_count)
+                  from stock_auto_profile_cohort
+                 where enabled = true
+                """, Long.class)).isEqualTo(150_000L);
+        assertThat(jdbcTemplate.queryForObject("""
+                select sum(execution_account_count)
+                  from stock_auto_profile_cohort
+                 where enabled = true
+                """, Long.class)).isEqualTo(1_500L);
+        assertThat(jdbcTemplate.queryForObject("""
+                select target_partition_count
+                  from stock_auto_profile_cohort
+                 where profile_type = 'SCALPER'
+                """, Integer.class)).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject("""
+                select target_partition_count
+                  from stock_auto_profile_cohort
+                 where profile_type = 'LONG_TERM_HOLDER'
+                """, Integer.class)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("""
+                select sum(target_partition_count)
+                  from stock_auto_profile_cohort
+                 where enabled = true
+                """, Long.class)).isEqualTo(33L);
         assertThat(roleCash("AUTO_PARTICIPANT"))
                 .isEqualByComparingTo("300.03");
         assertThat(roleHoldingQuantity("AUTO_PARTICIPANT")).isEqualTo(21L);
         assertThat(roleHoldingCost("AUTO_PARTICIPANT"))
                 .isEqualByComparingTo("2100.00");
-        assertThat(roleCash("INSTITUTIONAL_INVESTOR"))
-                .isEqualByComparingTo("300.03");
-        assertThat(roleHoldingQuantity("INSTITUTIONAL_INVESTOR"))
-                .isEqualTo(14L);
-        assertThat(roleHoldingCost("INSTITUTIONAL_INVESTOR"))
-                .isEqualByComparingTo("2800.00");
-        assertThat(decimal("""
-                select sum(recurring_cash_amount)
-                  from stock_auto_participant
-                """)).isEqualByComparingTo("20.00");
-        assertThat(decimal("""
-                select sum(build_participation_rate)
-                  from stock_institution_portfolio
-                """)).isEqualByComparingTo("0.120000");
-        assertThat(decimal("""
-                select sum(daily_participation_rate)
-                  from stock_institution_symbol_mandate
-                """)).isEqualByComparingTo("0.090000");
-        assertThat(decimal("""
-                select sum(case when flow_type = 'DEPOSIT' then amount
-                                else -amount end)
-                  from stock_account_cash_flow
-                 where reason = 'MARKET_ROLE_TRANSFER'
-                """)).isEqualByComparingTo("0.00");
-        assertThat(count("stock_account_asset_transfer")).isEqualTo(5);
-        assertThat(decimal("""
-                select sum(target_amount) - sum(source_amount)
-                  from (
-                       select transfer_amount as target_amount,
-                              transfer_amount as source_amount
-                         from stock_account_asset_transfer
-                  ) transfer_total
-                """)).isEqualByComparingTo("0.00");
+        assertThat(count("stock_institution_portfolio")).isEqualTo(1);
+        assertThat(count("stock_institution_symbol_mandate")).isEqualTo(1);
+    }
+
+    @Test
+    void expand_toOneHundredFiftyThousand_preparesResumableWorkWithoutPartialActivation() {
+        seedEveryExecutionProfile();
+
+        var result = service.expand(
+                new ScaledMarketPopulationExpansionRequest(
+                        150_000,
+                        1,
+                        "prepare actual automatic-participant accounts"
+                ),
+                "admin-user"
+        );
+
+        assertThat(result.status()).isEqualTo("PREPARING");
+        assertThat(result.sourceAutoParticipantCount()).isEqualTo(27);
+        assertThat(result.targetAutoParticipantCount()).isEqualTo(150_000);
+        assertThat(result.sourceWorkCount()).isEqualTo(149_973);
+        assertThat(result.completedSourceWorkCount()).isZero();
+        assertThat(count("stock_auto_participant")).isEqualTo(27);
         assertThat(jdbcTemplate.queryForObject(
-                """
-                select engine_participant_count
-                  from stock_auto_participant_population_contract
+                "select count(*) from stock_market_population_expansion_work "
+                        + "where expansion_id = ?",
+                Integer.class,
+                result.expansionId()
+        )).isEqualTo(27);
+        assertThat(jdbcTemplate.queryForObject(
+                "select sum(target_group_size) "
+                        + "from stock_market_population_expansion_work "
+                        + "where expansion_id = ?",
+                Long.class,
+                result.expansionId()
+        )).isEqualTo(150_000L);
+        assertThat(count("stock_market_population_expansion_account")).isZero();
+        assertThat(roleCash("AUTO_PARTICIPANT"))
+                .isEqualByComparingTo(result.autoCashAmount());
+        assertThat(roleHoldingQuantity("AUTO_PARTICIPANT"))
+                .isEqualTo(result.autoHoldingQuantity());
+    }
+
+    @Test
+    void expand_toOneHundredFiftyThousand_withUnrebasedAum_rejectsWithoutChangingLiveAssets() {
+        seedEveryExecutionProfile();
+        jdbcTemplate.update(
+                "update stock_account set cash_balance = cash_balance + 1200.00 where id = 99"
+        );
+        BigDecimal autoBefore = marketAum("AUTO_PARTICIPANT");
+        BigDecimal custodyBefore = marketAum("SYSTEM_CUSTODY");
+
+        assertThatThrownBy(() -> service.expand(
+                new ScaledMarketPopulationExpansionRequest(
+                        150_000,
+                        1,
+                        "actual accounts must not partially rebase live assets"
+                ),
+                "admin-user"
+        )).hasMessageContaining(
+                "Complete the price-capital rebase first"
+        );
+
+        assertThat(marketAum("AUTO_PARTICIPANT"))
+                .isEqualByComparingTo(autoBefore);
+        assertThat(marketAum("SYSTEM_CUSTODY"))
+                .isEqualByComparingTo(custodyBefore);
+        assertThat(count("stock_market_population_expansion")).isZero();
+        assertThat(count("stock_account_asset_transfer")).isZero();
+    }
+
+    @Test
+    void expand_completedRequestAfterManualAumChange_returnsImmutableCompletedContract() {
+        seedEveryExecutionProfile();
+        var request = new ScaledMarketPopulationExpansionRequest(
+                1_500,
+                1,
+                "completed expansion must remain tied to its capital snapshot"
+        );
+        var first = service.expand(request, "admin-user");
+
+        jdbcTemplate.update(
+                "update stock_account set cash_balance = cash_balance + 100.00 where id = 99"
+        );
+        var repeated = service.expand(request, "admin-user");
+
+        assertThat(repeated.expansionId()).isEqualTo(first.expansionId());
+        assertThat(jdbcTemplate.queryForObject(
+                "select target_auto_participant_aum "
+                        + "from stock_auto_profile_population_contract "
+                        + "where contract_version = 1",
+                BigDecimal.class
+        )).isEqualByComparingTo("2400.03");
+    }
+
+    @Test
+    void expand_toFifteenHundredWithAcceleratedClock_rejectsBeforeMutation() {
+        when(clockService.currentSnapshot()).thenReturn(
+                new SimulationClockSnapshot(
+                        ACTIVE_DATE,
+                        NOW,
+                        ACTIVE_DATE.atStartOfDay(),
+                        NOW,
+                        ACTIVE_DATE.atStartOfDay(),
+                        7_200,
+                        false,
+                        true,
+                        0L,
+                        null,
+                        null
+                )
+        );
+
+        assertThatThrownBy(() -> service.expand(
+                new ScaledMarketPopulationExpansionRequest(
+                        1_500,
+                        1,
+                        "accelerated clock must not activate the supported cohort"
+                ),
+                "admin-user"
+        )).hasMessageContaining(
+                "requires at least 43200 real seconds per simulation day"
+        );
+        assertThat(count("stock_market_population_expansion")).isZero();
+    }
+
+    @Test
+    void expand_withLowerDerivedAutoAum_transfersExcessAssetsToCustodyWithoutCreatingCapital() {
+        seedEveryExecutionProfile();
+        jdbcTemplate.update(
+                "update stock_account set cash_balance = cash_balance + 1200.00 where id = 99"
+        );
+        BigDecimal combinedBefore = marketAum("AUTO_PARTICIPANT")
+                .add(marketAum("SYSTEM_CUSTODY"));
+
+        service.expand(
+                new ScaledMarketPopulationExpansionRequest(
+                        1_500,
+                        1,
+                        "normalize the automatic program to the residual household resident-equity AUM"
+                ),
+                "admin-user"
+        );
+
+        assertThat(marketAum("AUTO_PARTICIPANT"))
+                .isEqualByComparingTo("1200.03");
+        assertThat(marketAum("AUTO_PARTICIPANT")
+                .add(marketAum("SYSTEM_CUSTODY")))
+                .isEqualByComparingTo(combinedBefore);
+        assertThat(jdbcTemplate.queryForObject("""
+                select target_auto_participant_aum
+                  from stock_auto_profile_population_contract
                  where contract_version = 1
+                """, BigDecimal.class)).isEqualByComparingTo("1200.03");
+    }
+
+    private void seedEveryExecutionProfile() {
+        jdbcTemplate.update(
+                "update stock_auto_participant set profile_type = ? where user_key = 'auto-a'",
+                PROFILE_TYPES.get(0)
+        );
+        jdbcTemplate.update(
+                "update stock_auto_participant set profile_type = ? where user_key = 'auto-b'",
+                PROFILE_TYPES.get(1)
+        );
+        for (int index = 2; index < PROFILE_TYPES.size(); index++) {
+            long accountId = 101L + index;
+            String userKey = "profile-source-" + index;
+            seedAutoParticipant(accountId, userKey, "0.00", "0.00", 0L);
+            jdbcTemplate.update(
+                    "update stock_auto_participant set profile_type = ? where user_key = ?",
+                    PROFILE_TYPES.get(index),
+                    userKey
+            );
+        }
+        jdbcTemplate.update(
+                "update stock_auto_participant_population_contract "
+                        + "set engine_participant_count = ? where contract_version = 1",
+                PROFILE_TYPES.size()
+        );
+    }
+
+    @Test
+    void expand_activeAutomaticAccountWithoutParticipant_rejectsBeforeMutation() {
+        jdbcTemplate.update(
+                """
+                insert into stock_account(
+                    id, user_key, status, participant_category,
+                    self_trade_group_id, cash_balance, created_at, updated_at
+                ) values (999, 'orphan-auto-account', 'ACTIVE',
+                          'AUTO_PARTICIPANT', 'AUTO:orphan-auto-account',
+                          1.00, ?, ?)
                 """,
-                Integer.class
-        )).isEqualTo(5);
-        assertThat(jdbcTemplate.queryForMap("""
-                select target_institution_portfolio_count as portfolio_count,
-                       target_institution_mandate_count as mandate_count
-                  from stock_scaled_market_role_capacity_plan
-                 where plan_id = 31
-                """))
-                .containsEntry("portfolio_count", 3)
-                .containsEntry("mandate_count", 3);
-        assertThat(jdbcTemplate.queryForObject("""
-                select count(distinct next_decision_at)
-                  from stock_institution_portfolio
-                """, Integer.class)).isEqualTo(3);
-        assertThat(jdbcTemplate.queryForObject("""
-                select status
-                  from stock_institution_execution_program
-                 where portfolio_id = 401 and symbol = 'TEST001'
-                """, String.class)).isEqualTo("CANCELLED");
+                NOW,
+                NOW
+        );
+
+        assertThatThrownBy(() -> service.expand(
+                new ScaledMarketPopulationExpansionRequest(
+                        5,
+                        1,
+                        "identity mismatch must fail before expansion"
+                ),
+                "admin-user"
+        )).hasMessageContaining(
+                "participantWithoutActiveAccount=0, activeAccountWithoutParticipant=1"
+        );
+        assertThat(count("stock_market_population_expansion")).isZero();
+        assertThat(count("stock_auto_participant")).isEqualTo(2);
     }
 
     private void seedContract() {
@@ -223,6 +420,19 @@ class ScaledMarketPopulationExpansionServiceTest {
                 ) values (31, 21, 1, 1, 1, 1,
                           0.200000, 0.050000, 0.050000, ?)
                 """, NOW);
+        jdbcTemplate.update("""
+                insert into stock_price(
+                    symbol, current_price, previous_close,
+                    price_time, provider
+                ) values ('TEST001', 100.00, 100.00, ?, 'TEST')
+                """, NOW);
+        jdbcTemplate.update("""
+                insert into stock_account(
+                    id, user_key, status, participant_category,
+                    self_trade_group_id, cash_balance, created_at, updated_at
+                ) values (99, 'manual-retail', 'ACTIVE', 'MANUAL_PARTICIPANT',
+                          'MANUAL:manual-retail', 12270689997599.97, ?, ?)
+                """, NOW, NOW);
     }
 
     private void seedAutoParticipant(
@@ -414,6 +624,26 @@ class ScaledMarketPopulationExpansionServiceTest {
                  where status = 'ACTIVE'
                    and participant_category = ?
                 """, BigDecimal.class, participantCategory);
+    }
+
+    private BigDecimal marketAum(String participantCategory) {
+        return jdbcTemplate.queryForObject("""
+                select coalesce(sum(account.cash_balance), 0)
+                       + coalesce((
+                           select sum(holding.quantity * coalesce(
+                               price.current_price, holding.average_price, 0
+                           ))
+                             from stock_holding holding
+                             join stock_account holding_account
+                               on holding_account.id = holding.account_id
+                              and holding_account.status = 'ACTIVE'
+                              and holding_account.participant_category = ?
+                             left join stock_price price on price.symbol = holding.symbol
+                       ), 0)
+                  from stock_account account
+                 where account.status = 'ACTIVE'
+                   and account.participant_category = ?
+                """, BigDecimal.class, participantCategory, participantCategory);
     }
 
     private long roleHoldingQuantity(String participantCategory) {

@@ -31,7 +31,7 @@ public class SimulationClockService {
     @Value("${stock.simulation-clock.base-date:}")
     private String baseDateValue;
 
-    @Value("${stock.simulation-clock.real-seconds-per-day:7200}")
+    @Value("${stock.simulation-clock.real-seconds-per-day:43200}")
     private int realSecondsPerSimulationDay;
 
     @Value("${stock.simulation-clock.stale-after-seconds:30}")

@@ -49,6 +49,7 @@ class StockOrderRepositoryOrderBookTest {
                 OrderSide.BUY,
                 OrderType.LIMIT,
                 List.of(OrderStatus.PENDING, OrderStatus.PARTIALLY_FILLED),
+                LocalDateTime.now(),
                 PageRequest.of(0, 10)
         );
 
@@ -72,6 +73,7 @@ class StockOrderRepositoryOrderBookTest {
                 OrderSide.SELL,
                 OrderType.LIMIT,
                 List.of(OrderStatus.PENDING, OrderStatus.PARTIALLY_FILLED),
+                LocalDateTime.now(),
                 PageRequest.of(0, 10)
         );
 
@@ -80,6 +82,31 @@ class StockOrderRepositoryOrderBookTest {
         assertThat(levels.get(0).getQuantity()).isEqualTo(3L);
         assertThat(levels.get(1).getPrice()).isEqualByComparingTo(new BigDecimal("73000.00"));
         assertThat(levels.get(1).getQuantity()).isEqualTo(4L);
+    }
+
+    @Test
+    void findBidLevels_expiredOpenOrder_excludesItAtSimulationTime() {
+        LocalDateTime simulationNow = LocalDateTime.of(2028, 1, 13, 10, 0);
+        insertOrder("buy-active", "user-a", "005930", "BUY", "LIMIT", "PENDING", "71000.00", 5, 0, "355000.00", 1);
+        insertOrder("buy-expired", "user-b", "005930", "BUY", "LIMIT", "PENDING", "72000.00", 5, 0, "360000.00", 2);
+        jdbcTemplate.update(
+                "update stock_order set expires_at = ? where client_order_id = 'buy-expired'",
+                simulationNow.minusSeconds(1)
+        );
+
+        var levels = stockOrderRepository.findBidLevels(
+                "005930",
+                MarketType.ORDER_BOOK,
+                OrderSide.BUY,
+                OrderType.LIMIT,
+                List.of(OrderStatus.PENDING, OrderStatus.PARTIALLY_FILLED),
+                simulationNow,
+                PageRequest.of(0, 10)
+        );
+
+        assertThat(levels).singleElement()
+                .extracting(StockOrderRepository.OrderBookLevelView::getPrice)
+                .isEqualTo(new BigDecimal("71000.00"));
     }
 
     private void insertOrder(
