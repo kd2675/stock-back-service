@@ -26,7 +26,9 @@
 - 계좌·참여자 identity, 코호트 계좌 수, 계약 계좌 수, AUM 대사는 PRE_OPEN 전에 fail-closed로 검증한다.
 - 관리자는 개별 자동계좌를 조회·수정하지 않고 `profile-overviews`, `profile-cohorts`, `profile-population-contract`, 프로필 설정만 사용한다.
 
-`stock_auto_profile_runtime_state`는 27개 프로필의 마지막 평가·주문 시각, 다음 강제 관심 시각과 순환 계좌 커서를 저장한다. 휴면 점검은 이 27행만 읽으며 계좌별 스케줄을 집계하지 않는다. 기한이 지난 프로필만 선택한 뒤 프로필 인덱스로 적격 계좌 한 건을 조회해 `PROFILE_EVALUATION`을 예약한다. 계좌별 스케줄은 현금·보유·주문 정합성과 실제 판단 대상을 위해 유지하며 프로필 작업이 선택되기 전 전수 조회하지 않는다.
+`stock_auto_profile_runtime_state`는 27개 프로필의 마지막 평가·주문 시각, 다음 강제 관심 시각과 순환 계좌 커서뿐 아니라 최근 동적 라우팅 시각·점수·이유·시장 지문·선택 횟수를 저장한다. 휴면 점검은 이 27행만 읽으며 계좌별 스케줄을 집계하지 않는다. 기한이 지난 프로필만 선택한 뒤 프로필 인덱스로 적격 계좌 한 건을 조회해 `PROFILE_EVALUATION`을 예약한다. 계좌별 스케줄은 현금·보유·주문 정합성과 실제 판단 대상을 위해 유지하며 프로필 작업이 선택되기 전 전수 조회하지 않는다.
+
+자발적 관심 프로필은 현재 수익률·상승/하락 종목 폭·변동성·유동성·체결 공격성·감쇠된 공개 뉴스와 프로필 정책의 의미를 결합한 설명 가능한 희소 라우터가 5분 시뮬레이션 버킷마다 선택한다. 임계값을 넘은 프로필만 선택하므로 선택 수를 강제하지 않으며 조용한 구간에는 0개도 가능하다. `max-opportunity-profiles`와 프로필별 계좌 상한은 처리량 보호 장치일 뿐 주문수·체결수 목표가 아니다. 실행 재시도, 손절·보유기간·마감 같은 `PROFILE_EVALUATION`, 3일 휴면 깨우기는 라우터 선택과 무관한 필수 경로다.
 
 자동참여자 행동 생성의 최상위 작업 단위는 프로필이고 병렬 실행 단위는 프로필 파티션이다. 다만 주문장 체결은 가격·시간 우선순위를 보장해야 하므로 종목 단위, 현금·보유·예약은 회계 정합성을 위해 계좌 단위로 잠근다. 이 하위 경계를 프로필 단위로 합치거나 하나의 프로필 판단을 모든 계좌에 복제하지 않는다.
 
@@ -35,7 +37,7 @@
 ### 운영 승인 경계
 
 - 기본 시뮬레이션 하루는 현실 43,200초이며 정규장 12시간은 현실 약 6시간이다.
-- 프로필·파티션별 due 실행계좌만 bounded 조회하고 worker 수·주문 빈도·체결 worker를 같은 배포에서 동시에 올리지 않는다.
+- 필수 재시도, 필수 프로필 평가, 선택 프로필 관심을 각 전용 인덱스로 조회한다. 선택되지 않은 프로필의 오래된 관심 일정은 매 실행 후보 집계에서 제외하며, 프로필·파티션별 due 실행계좌만 bounded 조회한다. worker 수·주문 빈도·체결 worker를 같은 배포에서 동시에 올리지 않는다.
 - 파티션 수는 고빈도 프로필 512계좌, 중빈도 768계좌, 저빈도 1,024계좌당 1개를 기준으로 산정하고 각각 64·32·16개를 비상 상한으로 둔다.
 - `:stock-back-service:mysqlScaleTest`와 `:stock-batch-service:mysqlScaleTest`는 150,000 실제 계좌의 프로필 집계, due 조회·상태·스케줄·장마감 writer 지연을 검증한다. `:stock-batch-service:mysqlPopulationScaleTest`는 1,500→150,000 실제 계좌 생성·자산 대사·재실행 안전성을 검증한다.
 - H2 기능 테스트와 컴파일 성공은 운영 처리량 증명이 아니다. 운영 동급 MySQL에서 주문·체결 TPS, p95/p99, commit, lock wait, deadlock, due 지연, 장마감 완료시간을 별도로 측정한다.
@@ -46,6 +48,8 @@
 ## 주요 코드와 원장
 
 - `stock-batch-service/src/main/java/stock/batch/service/automarket/biz/AutoMarketService.java`
+- `stock-batch-service/src/main/java/stock/batch/service/automarket/biz/AutoMarketProfileActivationRouter.java`
+- `stock-batch-service/src/main/java/stock/batch/service/automarket/biz/AutoMarketProfileAccountBudgetAllocator.java`
 - `stock-batch-service/src/main/java/stock/batch/service/automarket/v5/AutoParticipantV5Kernel.java`
 - `stock-batch-service/src/main/java/stock/batch/service/automarket/v5/profile/V5ProfileDefinitionCatalog.java`
 - `stock-batch-service/src/main/java/stock/batch/service/automarket/v5/profile/V5ProfileAlgorithmCatalog.java`

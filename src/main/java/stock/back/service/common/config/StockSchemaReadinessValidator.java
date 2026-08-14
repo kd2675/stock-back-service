@@ -169,7 +169,8 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
                     "enabled", "updated_at"
             )),
             Map.entry("stock_auto_profile_runtime_state", Set.of(
-                    "profile_type", "next_forced_wakeup_at", "created_at", "updated_at"
+                    "profile_type", "activation_count",
+                    "next_forced_wakeup_at", "created_at", "updated_at"
             )),
             Map.entry("stock_auto_profile_population_contract", Set.of(
                     "contract_version", "represented_population_count",
@@ -999,6 +1000,11 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
             Map.entry("stock_auto_participant_v5_runtime_failure", Set.of(
                     "idx_stock_auto_v5_runtime_failure_date"
             )),
+            Map.entry("stock_auto_participant_v5_order_schedule", Set.of(
+                    "idx_stock_auto_order_schedule_retry_due",
+                    "idx_stock_auto_order_schedule_evaluation_due",
+                    "idx_stock_auto_order_schedule_profile_attention_due"
+            )),
             Map.entry("stock_auto_participant_v5_calibration_symbol_snapshot", Set.of(
                     "idx_stock_auto_v5_calibration_symbol"
             )),
@@ -1589,6 +1595,9 @@ public class StockSchemaReadinessValidator implements SmartInitializingSingleton
         ));
         requirements.put("stock_auto_profile_runtime_state", Set.of(
                 "profile_type", "last_evaluated_at", "last_order_at",
+                "last_router_evaluated_at", "last_selected_at",
+                "last_activation_score", "last_activation_reason",
+                "last_market_fingerprint", "activation_count",
                 "next_forced_wakeup_at", "wakeup_cursor_user_key",
                 "created_at", "updated_at"
         ));

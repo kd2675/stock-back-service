@@ -15,6 +15,14 @@ public record AutoProfileCohortResponse(
         BigDecimal cashAmount,
         BigDecimal holdingMarketValue,
         BigDecimal actualAum,
+        LocalDateTime lastEvaluatedAt,
+        LocalDateTime lastOrderAt,
+        LocalDateTime lastRouterEvaluatedAt,
+        LocalDateTime lastSelectedAt,
+        BigDecimal lastActivationScore,
+        String lastActivationReason,
+        String lastMarketFingerprint,
+        long activationCount,
         boolean enabled,
         LocalDateTime updatedAt
 ) {

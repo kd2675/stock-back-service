@@ -1881,6 +1881,12 @@ CREATE TABLE IF NOT EXISTS stock_auto_profile_runtime_state (
   profile_type VARCHAR(40) NOT NULL,
   last_evaluated_at DATETIME NULL,
   last_order_at DATETIME NULL,
+  last_router_evaluated_at DATETIME NULL,
+  last_selected_at DATETIME NULL,
+  last_activation_score DECIMAL(9,6) NULL,
+  last_activation_reason VARCHAR(40) NULL,
+  last_market_fingerprint VARCHAR(80) NULL,
+  activation_count BIGINT NOT NULL DEFAULT 0,
   next_forced_wakeup_at DATETIME NOT NULL,
   wakeup_cursor_user_key VARCHAR(64) NULL,
   created_at DATETIME NOT NULL,
@@ -4350,6 +4356,15 @@ CREATE TABLE IF NOT EXISTS stock_auto_participant_v5_order_schedule (
   KEY idx_stock_auto_order_schedule_due (next_run_at, lease_until, priority, account_id),
   KEY idx_stock_auto_order_schedule_profile_partition_due (
     profile_type, partition_id, next_run_at, lease_until, priority, account_id
+  ),
+  KEY idx_stock_auto_order_schedule_retry_due (
+    next_execution_retry_at, lease_until, profile_type, partition_id, account_id
+  ),
+  KEY idx_stock_auto_order_schedule_evaluation_due (
+    next_profile_evaluation_at, lease_until, profile_type, partition_id, account_id
+  ),
+  KEY idx_stock_auto_order_schedule_profile_attention_due (
+    profile_type, next_attention_at, lease_until, partition_id, account_id
   ),
   KEY idx_stock_auto_order_schedule_trade_date (simulation_trade_date, next_run_at, account_id),
   CONSTRAINT chk_stock_auto_order_schedule_model CHECK (behavior_model_version = 'V5'),

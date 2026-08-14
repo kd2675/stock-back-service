@@ -64,11 +64,21 @@ public class AutoProfileCohortQueryService {
                                coalesce(holding.holding_market_value, 0) as holding_market_value,
                                coalesce(account.cash_amount, 0)
                                    + coalesce(holding.holding_market_value, 0) as actual_aum,
+                               runtime.last_evaluated_at,
+                               runtime.last_order_at,
+                               runtime.last_router_evaluated_at,
+                               runtime.last_selected_at,
+                               runtime.last_activation_score,
+                               runtime.last_activation_reason,
+                               runtime.last_market_fingerprint,
+                               coalesce(runtime.activation_count, 0) as activation_count,
                                cohort.enabled,
                                cohort.updated_at
                           from stock_auto_profile_cohort cohort
                           left join account_summary account on account.profile_type = cohort.profile_type
                           left join holding_summary holding on holding.profile_type = cohort.profile_type
+                          left join stock_auto_profile_runtime_state runtime
+                            on runtime.profile_type = cohort.profile_type
                          order by cohort.profile_type
                         """
                 )
@@ -84,6 +94,14 @@ public class AutoProfileCohortQueryService {
                         money(rs.getBigDecimal("cash_amount")),
                         money(rs.getBigDecimal("holding_market_value")),
                         money(rs.getBigDecimal("actual_aum")),
+                        rs.getObject("last_evaluated_at", java.time.LocalDateTime.class),
+                        rs.getObject("last_order_at", java.time.LocalDateTime.class),
+                        rs.getObject("last_router_evaluated_at", java.time.LocalDateTime.class),
+                        rs.getObject("last_selected_at", java.time.LocalDateTime.class),
+                        rs.getBigDecimal("last_activation_score"),
+                        rs.getString("last_activation_reason"),
+                        rs.getString("last_market_fingerprint"),
+                        rs.getLong("activation_count"),
                         rs.getBoolean("enabled"),
                         rs.getObject("updated_at", java.time.LocalDateTime.class)
                 ))
